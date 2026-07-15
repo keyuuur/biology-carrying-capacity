@@ -1,156 +1,179 @@
-import { useEffect, useReducer, useRef, useState } from 'react'
-import type { HabitatAssetStatus } from '../game/habitatScene'
+import { useEffect, useReducer, useRef, useState } from "react";
+import type { HabitatAssetStatus } from "../game/habitatScene";
+import { validateMiniCer } from "../learning/miniCer";
+import { calculateResilience } from "../learning/resilience";
 import {
-  previewResultSaver,
-  type ResultSaveReceipt,
-} from '../learning/resultSchema'
-import { CerPanel } from '../ui/CerPanel'
-import { MissionIntro } from '../ui/MissionIntro'
-import { ResultsPanel } from '../ui/ResultsPanel'
-import { SandboxPanel } from '../ui/SandboxPanel'
-import { SimulationPanel } from '../ui/SimulationPanel'
-import { createMissionState, missionReducer } from './missionState'
-import './game.css'
+  createAnonymousResult,
+  type AnonymousResult,
+} from "../learning/resultSchema";
+import { CerPanel } from "../ui/CerPanel";
+import { MissionIntro } from "../ui/MissionIntro";
+import { ResultsPanel } from "../ui/ResultsPanel";
+import { SimulationPanel } from "../ui/SimulationPanel";
+import {
+  clearCompletedResult,
+  clearMission,
+  loadCompletedResult,
+  loadMission,
+  saveCompletedResult,
+  saveMission,
+} from "./missionRepository";
+import { createMissionState, missionReducer } from "./missionState";
+import "./game.css";
 
 export function App() {
+  const [boot] = useState(loadMission);
+  const [bootResult] = useState(loadCompletedResult);
   const [state, dispatch] = useReducer(
     missionReducer,
-    undefined,
-    createMissionState,
-  )
-  const [assetStatus, setAssetStatus] =
-    useState<HabitatAssetStatus>('loading')
-  const [saveReceipt, setSaveReceipt] = useState<ResultSaveReceipt | null>(null)
-  const [roundLocked, setRoundLocked] = useState(false)
-  const mainContentRef = useRef<HTMLDivElement>(null)
-  const roundLockRef = useRef(false)
-  const roundTimerRef = useRef<number | null>(null)
+    boot.state ?? createMissionState(),
+  );
+  const [resumePending, setResumePending] = useState(Boolean(boot.state));
+  const [storageNotice, setStorageNotice] = useState(boot.notice);
+  const [assetStatus, setAssetStatus] = useState<HabitatAssetStatus>("loading");
+  const [comparisonResult, setComparisonResult] =
+    useState<AnonymousResult | null>(() => {
+      if (!boot.state || !bootResult || boot.state.runId === bootResult.runId)
+        return null;
+      return bootResult;
+    });
+  const mainContentRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    mainContentRef.current?.focus({ preventScroll: true })
-  }, [state.phase])
-
-  useEffect(
-    () => () => {
-      if (roundTimerRef.current !== null) {
-        window.clearTimeout(roundTimerRef.current)
-      }
-    },
-    [],
-  )
+    if (resumePending) return;
+    setStorageNotice(saveMission(state));
+    if (state.phase === "results") {
+      const validation = validateMiniCer(state.cer, state.outcomes);
+      const resilience = calculateResilience(
+        state.outcomes,
+        state.ecosystem,
+        validation,
+      );
+      setStorageNotice(
+        saveCompletedResult(createAnonymousResult(state, resilience)),
+      );
+    }
+  }, [resumePending, state]);
 
   useEffect(() => {
-    if (state.phase !== 'results' || saveReceipt) return
+    const heading =
+      mainContentRef.current?.querySelector<HTMLElement>('h1[tabindex="-1"]');
+    (heading ?? mainContentRef.current)?.focus({ preventScroll: true });
+  }, [state.phase, state.ecosystem.round, state.stewardshipStep]);
 
-    let active = true
-    previewResultSaver.save(state.session).then((receipt) => {
-      if (active) setSaveReceipt(receipt)
-    })
+  const startOver = () => {
+    clearMission();
+    clearCompletedResult();
+    dispatch({ type: "restart-new-code" });
+    setResumePending(false);
+    setStorageNotice(null);
+  };
 
-    return () => {
-      active = false
-    }
-  }, [state.phase, state.session, saveReceipt])
+  const clearResult = () => {
+    clearMission();
+    clearCompletedResult();
+    dispatch({ type: "restart-new-code" });
+    setStorageNotice("Saved mission and result cleared from this device.");
+    setComparisonResult(null);
+  };
 
-  const restart = () => {
-    if (roundTimerRef.current !== null) {
-      window.clearTimeout(roundTimerRef.current)
-    }
-    roundLockRef.current = false
-    setRoundLocked(false)
-    setSaveReceipt(null)
-    setAssetStatus('loading')
-    dispatch({ type: 'restart' })
-  }
-
-  const runRound = () => {
-    if (roundLockRef.current) return
-
-    roundLockRef.current = true
-    setRoundLocked(true)
-    dispatch({ type: 'run-round' })
-    roundTimerRef.current = window.setTimeout(() => {
-      roundLockRef.current = false
-      roundTimerRef.current = null
-      setRoundLocked(false)
-    }, 650)
-  }
+  const replaySameSeason = () => {
+    const validation = validateMiniCer(state.cer, state.outcomes);
+    const resilience = calculateResilience(
+      state.outcomes,
+      state.ecosystem,
+      validation,
+    );
+    setComparisonResult(createAnonymousResult(state, resilience));
+    dispatch({ type: "restart-same-code" });
+  };
 
   return (
     <div className="app-frame">
-      <a className="skip-link" href="#main-content">Skip to main content</a>
+      <a className="skip-link" href="#main-content">
+        Skip to main content
+      </a>
       <div className="app-brand" aria-label="Habitat Balance Lab">
-        <span className="brand-mark" aria-hidden="true">HB</span>
+        <span className="brand-mark" aria-hidden="true">
+          HB
+        </span>
         <div>
           <strong>Habitat Balance Lab</strong>
-          <small>Carrying capacity investigation</small>
+          <small>Anonymous stewardship mission</small>
         </div>
       </div>
 
-      <div id="main-content" ref={mainContentRef} tabIndex={-1}>
-        {state.phase === 'briefing' && (
-          <MissionIntro
-            prediction={state.session.predictions.baseline}
-            onPredictionChange={(prediction) =>
-              dispatch({ type: 'set-baseline-prediction', prediction })
-            }
-            onStart={() => dispatch({ type: 'start-mission' })}
-          />
-        )}
+      {resumePending && boot.state ? (
+        <main className="resume-card">
+          <p className="eyebrow">Saved on this device</p>
+          <h1>Continue your habitat mission?</h1>
+          <p>
+            Class code{" "}
+            <strong>{boot.state.seed?.classCode ?? "not entered"}</strong> ·
+            round {boot.state.ecosystem.round} of 8 · phase{" "}
+            {boot.state.phase.replace("-", " ")}
+          </p>
+          <div>
+            <button
+              type="button"
+              className="primary-button"
+              onClick={() => setResumePending(false)}
+            >
+              Continue mission
+            </button>
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={startOver}
+            >
+              Start over
+            </button>
+          </div>
+        </main>
+      ) : (
+        <div id="main-content" ref={mainContentRef} tabIndex={-1}>
+          {state.phase === "briefing" ? (
+            <MissionIntro
+              state={state}
+              dispatch={dispatch}
+              notice={storageNotice}
+            />
+          ) : null}
+          {state.phase === "baseline" || state.phase === "stewardship" ? (
+            <SimulationPanel
+              state={state}
+              dispatch={dispatch}
+              assetStatus={assetStatus}
+              onAssetStatus={setAssetStatus}
+            />
+          ) : null}
+          {state.phase === "mini-cer" ? (
+            <CerPanel state={state} dispatch={dispatch} />
+          ) : null}
+          {state.phase === "results" ? (
+            <ResultsPanel
+              state={state}
+              previousResult={comparisonResult}
+              onReplay={replaySameSeason}
+              onNewCode={() => {
+                setComparisonResult(null);
+                dispatch({ type: "restart-new-code" });
+              }}
+              onClear={clearResult}
+            />
+          ) : null}
+        </div>
+      )}
 
-        {state.phase === 'simulation' && (
-          <SimulationPanel
-            state={state}
-            assetStatus={assetStatus}
-            roundLocked={roundLocked}
-            onAssetStatus={setAssetStatus}
-            onSelectIntervention={(intervention) =>
-              dispatch({ type: 'choose-intervention', intervention })
-            }
-            onInterventionPrediction={(prediction) =>
-              dispatch({ type: 'set-intervention-prediction', prediction })
-            }
-            onRunRound={runRound}
-          />
-        )}
-
-        {state.phase === 'cer' && (
-          <CerPanel
-            state={state}
-            onSelectEvidence={(point) =>
-              dispatch({ type: 'select-evidence', point })
-            }
-            onInterpretationChange={(value) =>
-              dispatch({ type: 'set-interpretation', value })
-            }
-            onClaimChange={(value) => dispatch({ type: 'set-claim', value })}
-            onReasoningChange={(value) =>
-              dispatch({ type: 'set-reasoning', value })
-            }
-            onComplete={() => dispatch({ type: 'complete-mission' })}
-          />
-        )}
-
-        {state.phase === 'results' && (
-          <ResultsPanel
-            session={state.session}
-            receipt={saveReceipt}
-            onRestart={restart}
-            onOpenSandbox={() => dispatch({ type: 'open-sandbox' })}
-          />
-        )}
-
-        {state.phase === 'sandbox' && (
-          <SandboxPanel
-            onReturn={() => dispatch({ type: 'return-to-results' })}
-          />
-        )}
-      </div>
-
+      {storageNotice && state.phase !== "briefing" ? (
+        <p className="storage-notice" role="status">
+          {storageNotice}
+        </p>
+      ) : null}
       <footer className="app-footer">
         <span>Anonymous classroom simulation</span>
-        <span>No score • No login • No data sent</span>
+        <span>No score · No login · No data sent</span>
       </footer>
     </div>
-  )
+  );
 }

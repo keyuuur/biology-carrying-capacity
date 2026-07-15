@@ -1,107 +1,77 @@
-import { describe, expect, it } from 'vitest'
-import { missionReducer, createMissionState, canRunRound } from './missionState'
+import { describe, expect, it, vi } from "vitest";
+import {
+  createMissionState,
+  missionReducer,
+  type MissionState,
+} from "./missionState";
 
-describe('missionReducer', () => {
-  it('requires a baseline prediction before entering the habitat', () => {
-    const initial = createMissionState()
-    expect(missionReducer(initial, { type: 'start-mission' })).toBe(initial)
+vi.stubGlobal("crypto", { randomUUID: () => "test-run" });
 
-    const predicted = missionReducer(initial, {
-      type: 'set-baseline-prediction',
-      prediction: 'remain-stable',
-    })
-    expect(missionReducer(predicted, { type: 'start-mission' }).phase).toBe(
-      'simulation',
-    )
-  })
+function startMission(): MissionState {
+  let state = createMissionState({
+    runId: "test-run",
+    startedAt: "2026-07-15T00:00:00.000Z",
+  });
+  state = missionReducer(state, { type: "set-class-code", value: "DEER2" });
+  state = missionReducer(state, {
+    type: "set-baseline-prediction",
+    value: "remain-stable",
+  });
+  return missionReducer(state, { type: "start-mission" });
+}
 
-  it('locks round three until an event and prediction are selected', () => {
-    let state = createMissionState()
+describe("eight-round mission reducer", () => {
+  it("requires a valid class code and baseline prediction", () => {
+    const initial = createMissionState({ runId: "test" });
+    expect(missionReducer(initial, { type: "start-mission" })).toBe(initial);
+    const withPrediction = missionReducer(initial, {
+      type: "set-baseline-prediction",
+      value: "remain-stable",
+    });
+    expect(missionReducer(withPrediction, { type: "start-mission" })).toBe(
+      withPrediction,
+    );
+  });
+
+  it("runs two deterministic baseline rounds", () => {
+    let state = startMission();
+    state = missionReducer(state, { type: "run-baseline-round" });
+    state = missionReducer(state, { type: "run-baseline-round" });
+    expect(state.phase).toBe("stewardship");
+    expect(state.ecosystem).toMatchObject({ round: 2, deerPopulation: 30 });
+    expect(state.outcomes).toHaveLength(2);
+  });
+
+  it("locks choices before revealing and resolves exactly one event", () => {
+    let state = startMission();
+    state = missionReducer(state, { type: "run-baseline-round" });
+    state = missionReducer(state, { type: "run-baseline-round" });
     state = missionReducer(state, {
-      type: 'set-baseline-prediction',
-      prediction: 'remain-stable',
-    })
-    state = missionReducer(state, { type: 'start-mission' })
-    state = missionReducer(state, { type: 'run-round' })
-    state = missionReducer(state, { type: 'run-round' })
-
-    expect(state.ecosystem.round).toBe(2)
-    expect(canRunRound(state)).toBe(false)
-
+      type: "choose-action",
+      value: "restore-food",
+    });
     state = missionReducer(state, {
-      type: 'choose-intervention',
-      intervention: 'food-shortage',
-    })
-    state = missionReducer(state, {
-      type: 'set-intervention-prediction',
-      prediction: 'decrease',
-    })
+      type: "set-stewardship-prediction",
+      value: "decrease",
+    });
+    state = missionReducer(state, { type: "commit-decision" });
+    expect(state.stewardshipStep).toBe("committed");
+    expect(state.revealedEvent).toBeNull();
+    state = missionReducer(state, { type: "reveal-event" });
+    expect(state.revealedEvent).toBe("emigration");
+    state = missionReducer(state, { type: "resolve-stewardship-round" });
+    expect(state.ecosystem.round).toBe(3);
+    expect(state.outcomes).toHaveLength(3);
+    expect(missionReducer(state, { type: "resolve-stewardship-round" })).toBe(
+      state,
+    );
+  });
 
-    expect(canRunRound(state)).toBe(true)
-  })
-
-  it('keeps the prediction when the selected event card is tapped again', () => {
-    let state = createMissionState()
-    state = missionReducer(state, {
-      type: 'set-baseline-prediction',
-      prediction: 'remain-stable',
-    })
-    state = missionReducer(state, { type: 'start-mission' })
-    state = missionReducer(state, { type: 'run-round' })
-    state = missionReducer(state, { type: 'run-round' })
-    state = missionReducer(state, {
-      type: 'choose-intervention',
-      intervention: 'food-shortage',
-    })
-    state = missionReducer(state, {
-      type: 'set-intervention-prediction',
-      prediction: 'decrease',
-    })
-
-    const sameSelection = missionReducer(state, {
-      type: 'choose-intervention',
-      intervention: 'food-shortage',
-    })
-
-    expect(sameSelection).toBe(state)
-    expect(sameSelection.session.predictions.afterIntervention).toBe('decrease')
-  })
-
-  it('runs exactly five rounds and enters the CER phase', () => {
-    let state = createMissionState()
-    state = missionReducer(state, {
-      type: 'set-baseline-prediction',
-      prediction: 'remain-stable',
-    })
-    state = missionReducer(state, { type: 'start-mission' })
-    state = missionReducer(state, { type: 'run-round' })
-    state = missionReducer(state, { type: 'run-round' })
-    state = missionReducer(state, {
-      type: 'choose-intervention',
-      intervention: 'food-shortage',
-    })
-    state = missionReducer(state, {
-      type: 'set-intervention-prediction',
-      prediction: 'decrease',
-    })
-    state = missionReducer(state, { type: 'run-round' })
-    state = missionReducer(state, { type: 'run-round' })
-    state = missionReducer(state, { type: 'run-round' })
-
-    expect(state.ecosystem.round).toBe(5)
-    expect(state.ecosystem.deerPopulation).toBe(21)
-    expect(state.phase).toBe('cer')
-    expect(missionReducer(state, { type: 'run-round' })).toBe(state)
-  })
-
-  it('resets the guided mission to a fresh anonymous session', () => {
-    const initial = createMissionState()
-    const restarted = missionReducer(initial, { type: 'restart' })
-
-    expect(restarted.phase).toBe('briefing')
-    expect(restarted.ecosystem.round).toBe(0)
-    expect(restarted.ecosystem.deerPopulation).toBe(30)
-    expect(restarted.session.rounds).toEqual([])
-    expect(restarted.session.sessionId).not.toBe(initial.session.sessionId)
-  })
-})
+  it("replay keeps the class code but creates a fresh briefing", () => {
+    const state = startMission();
+    const replay = missionReducer(state, { type: "restart-same-code" });
+    expect(replay.phase).toBe("briefing");
+    expect(replay.classCodeInput).toBe("DEER2");
+    expect(replay.outcomes).toEqual([]);
+  });
+});

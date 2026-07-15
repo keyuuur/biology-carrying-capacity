@@ -1,107 +1,160 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from "react";
 import {
   createHabitatScene,
   type HabitatActivity,
   type HabitatAssetStatus,
   type HabitatSceneController,
   type ResourceLevel,
-} from '../game/habitatScene'
+} from "../game/habitatScene";
 
 export type HabitatCanvasProps = {
-  population: number
-  foodLevel: ResourceLevel
-  waterLevel: ResourceLevel
-  spaceLevel: ResourceLevel
-  activity?: HabitatActivity
-  className?: string
-  onAssetStatus?: (status: HabitatAssetStatus) => void
-}
+  population: number;
+  foodLevel: ResourceLevel;
+  waterLevel: ResourceLevel;
+  spaceLevel: ResourceLevel;
+  activity?: HabitatActivity;
+  className?: string;
+  onAssetStatus?: (status: HabitatAssetStatus) => void;
+};
 
 const hostStyle = {
-  position: 'relative',
-  width: '100%',
-  minHeight: '300px',
-  overflow: 'hidden',
-  borderRadius: 'inherit',
-  background: '#c7e5eb',
-} as const
+  position: "relative",
+  width: "100%",
+  minHeight: "300px",
+  overflow: "hidden",
+  borderRadius: "inherit",
+  background: "#c7e5eb",
+} as const;
 
 const canvasStyle = {
-  display: 'block',
-  width: '100%',
-  height: '100%',
-  minHeight: '300px',
-} as const
+  display: "block",
+  width: "100%",
+  height: "100%",
+  minHeight: "300px",
+} as const;
 
 const statusStyle = {
-  position: 'absolute',
-  left: '12px',
-  bottom: '12px',
-  maxWidth: 'min(90%, 430px)',
-  padding: '8px 12px',
-  borderRadius: '10px',
-  color: '#183329',
-  background: 'rgba(249, 252, 244, 0.94)',
-  boxShadow: '0 2px 12px rgba(30, 62, 49, 0.16)',
-  fontSize: '0.875rem',
+  position: "absolute",
+  left: "12px",
+  bottom: "12px",
+  maxWidth: "min(90%, 430px)",
+  padding: "8px 12px",
+  borderRadius: "10px",
+  color: "#183329",
+  background: "rgba(249, 252, 244, 0.94)",
+  boxShadow: "0 2px 12px rgba(30, 62, 49, 0.16)",
+  fontSize: "0.875rem",
   fontWeight: 650,
   lineHeight: 1.35,
-  pointerEvents: 'none',
-} as const
+  pointerEvents: "none",
+} as const;
+
+const markerNoteStyle = {
+  position: "absolute",
+  right: "12px",
+  bottom: "12px",
+  maxWidth: "min(86%, 310px)",
+  padding: "7px 10px",
+  borderRadius: "10px",
+  color: "#183329",
+  background: "rgba(249, 252, 244, 0.92)",
+  boxShadow: "0 2px 12px rgba(30, 62, 49, 0.14)",
+  fontSize: "0.875rem",
+  fontWeight: 650,
+  lineHeight: 1.35,
+  pointerEvents: "none",
+} as const;
 
 const rendererFallbackStyle = {
-  display: 'grid',
-  minHeight: '300px',
-  placeItems: 'center',
-  padding: '28px',
-  color: '#183329',
-  background:
-    'linear-gradient(180deg, #c7e5eb 0 52%, #78a95c 52% 100%)',
-  textAlign: 'center',
-} as const
+  display: "grid",
+  minHeight: "300px",
+  placeItems: "center",
+  padding: "28px",
+  color: "#183329",
+  background: "linear-gradient(180deg, #c7e5eb 0 52%, #78a95c 52% 100%)",
+  textAlign: "center",
+} as const;
+
+const fallbackBoardStyle = {
+  display: "grid",
+  width: "min(100%, 38rem)",
+  gap: "16px",
+} as const;
+
+const fallbackHerdStyle = {
+  display: "flex",
+  minHeight: "82px",
+  flexWrap: "wrap",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "8px",
+  padding: "14px",
+  border: "3px solid rgba(80, 63, 38, 0.62)",
+  borderRadius: "16px",
+  background: "rgba(120, 169, 92, 0.74)",
+} as const;
+
+const fallbackResourcesStyle = {
+  display: "grid",
+  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+  gap: "8px",
+} as const;
+
+const fallbackResourceStyle = {
+  padding: "10px 6px",
+  borderRadius: "10px",
+  background: "rgba(249, 252, 244, 0.94)",
+  lineHeight: 1.35,
+} as const;
 
 export function HabitatCanvas({
   population,
   foodLevel,
   waterLevel,
   spaceLevel,
-  activity = 'idle',
+  activity = "idle",
   className,
   onAssetStatus,
 }: HabitatCanvasProps) {
-  const hostRef = useRef<HTMLDivElement>(null)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  const controllerRef = useRef<HabitatSceneController | null>(null)
-  const statusCallbackRef = useRef(onAssetStatus)
-  const [assetStatus, setAssetStatus] =
-    useState<HabitatAssetStatus>('loading')
-  const [rendererFailed, setRendererFailed] = useState(false)
+  const hostRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const controllerRef = useRef<HabitatSceneController | null>(null);
+  const statusCallbackRef = useRef(onAssetStatus);
+  const [assetStatus, setAssetStatus] = useState<HabitatAssetStatus>("loading");
+  const [rendererFailed, setRendererFailed] = useState(false);
 
   useEffect(() => {
-    statusCallbackRef.current = onAssetStatus
-  }, [onAssetStatus])
+    statusCallbackRef.current = onAssetStatus;
+  }, [onAssetStatus]);
 
   useEffect(() => {
-    const host = hostRef.current
-    const canvas = canvasRef.current
-    if (!host || !canvas) return
+    const host = hostRef.current;
+    const canvas = canvasRef.current;
+    if (!host || !canvas) return;
 
-    let observer: ResizeObserver | null = null
-    let resizeFrame = 0
-    let lastWidth = -1
-    let lastHeight = -1
-    let removeWindowResize: () => void = () => {}
-    let removeContextListener: () => void = () => {}
-    let active = true
+    let observer: ResizeObserver | null = null;
+    let intersectionObserver: IntersectionObserver | null = null;
+    let resizeFrame = 0;
+    let lastWidth = -1;
+    let lastHeight = -1;
+    let removeWindowResize: () => void = () => {};
+    let removeContextListener: () => void = () => {};
+    let removeVisibilityListener: () => void = () => {};
+    let active = true;
+    let onscreen = true;
+
+    const syncSceneActivity = () => {
+      controllerRef.current?.setActive(onscreen && !document.hidden);
+    };
 
     const reportStatus = (status: HabitatAssetStatus) => {
-      if (!active) return
-      setAssetStatus(status)
-      statusCallbackRef.current?.(status)
-    }
+      if (!active) return;
+      setAssetStatus(status);
+      statusCallbackRef.current?.(status);
+    };
 
     try {
-      reportStatus('loading')
+      reportStatus("loading");
       const controller = createHabitatScene({
         canvas,
         population,
@@ -110,68 +163,88 @@ export function HabitatCanvas({
         spaceLevel,
         activity,
         onAssetStatus: reportStatus,
-      })
-      controllerRef.current = controller
+      });
+      controllerRef.current = controller;
+
+      const handleVisibilityChange = () => syncSceneActivity();
+      document.addEventListener("visibilitychange", handleVisibilityChange);
+      removeVisibilityListener = () =>
+        document.removeEventListener(
+          "visibilitychange",
+          handleVisibilityChange,
+        );
+      if (typeof IntersectionObserver !== "undefined") {
+        intersectionObserver = new IntersectionObserver(
+          ([entry]) => {
+            onscreen = entry?.isIntersecting ?? true;
+            syncSceneActivity();
+          },
+          { threshold: 0.01 },
+        );
+        intersectionObserver.observe(host);
+      }
 
       const handleContextLost = (event: Event) => {
-        event.preventDefault()
-        controller.dispose()
-        controllerRef.current = null
-        setRendererFailed(true)
-        reportStatus('fallback')
-      }
-      canvas.addEventListener('webglcontextlost', handleContextLost)
+        event.preventDefault();
+        controller.dispose();
+        controllerRef.current = null;
+        setRendererFailed(true);
+        reportStatus("fallback");
+      };
+      canvas.addEventListener("webglcontextlost", handleContextLost);
       removeContextListener = () =>
-        canvas.removeEventListener('webglcontextlost', handleContextLost)
+        canvas.removeEventListener("webglcontextlost", handleContextLost);
 
       const resize = () => {
-        const bounds = host.getBoundingClientRect()
-        const width = Math.max(1, Math.round(bounds.width))
-        const height = Math.max(1, Math.round(bounds.height))
-        if (width === lastWidth && height === lastHeight) return
+        const bounds = host.getBoundingClientRect();
+        const width = Math.max(1, Math.round(bounds.width));
+        const height = Math.max(1, Math.round(bounds.height));
+        if (width === lastWidth && height === lastHeight) return;
 
-        lastWidth = width
-        lastHeight = height
-        controller.resize(width, height)
-      }
+        lastWidth = width;
+        lastHeight = height;
+        controller.resize(width, height);
+      };
 
       const scheduleResize = () => {
-        if (resizeFrame) window.cancelAnimationFrame(resizeFrame)
+        if (resizeFrame) window.cancelAnimationFrame(resizeFrame);
         resizeFrame = window.requestAnimationFrame(() => {
-          resizeFrame = 0
-          resize()
-        })
-      }
+          resizeFrame = 0;
+          resize();
+        });
+      };
 
-      resize()
-      if (typeof ResizeObserver === 'undefined') {
-        window.addEventListener('resize', scheduleResize)
+      resize();
+      if (typeof ResizeObserver === "undefined") {
+        window.addEventListener("resize", scheduleResize);
         removeWindowResize = () =>
-          window.removeEventListener('resize', scheduleResize)
+          window.removeEventListener("resize", scheduleResize);
       } else {
-        observer = new ResizeObserver(scheduleResize)
-        observer.observe(host)
+        observer = new ResizeObserver(scheduleResize);
+        observer.observe(host);
       }
     } catch (error) {
-      console.warn('The 3D habitat could not start.', error)
-      controllerRef.current?.dispose()
-      controllerRef.current = null
-      setRendererFailed(true)
-      reportStatus('fallback')
+      console.warn("The 3D habitat could not start.", error);
+      controllerRef.current?.dispose();
+      controllerRef.current = null;
+      setRendererFailed(true);
+      reportStatus("fallback");
     }
 
     return () => {
-      active = false
-      if (resizeFrame) window.cancelAnimationFrame(resizeFrame)
-      observer?.disconnect()
-      removeWindowResize()
-      removeContextListener()
-      controllerRef.current?.dispose()
-      controllerRef.current = null
-    }
+      active = false;
+      if (resizeFrame) window.cancelAnimationFrame(resizeFrame);
+      observer?.disconnect();
+      intersectionObserver?.disconnect();
+      removeWindowResize();
+      removeContextListener();
+      removeVisibilityListener();
+      controllerRef.current?.dispose();
+      controllerRef.current = null;
+    };
     // The controller receives live values through the update effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, []);
 
   useEffect(() => {
     controllerRef.current?.update({
@@ -180,24 +253,58 @@ export function HabitatCanvas({
       waterLevel,
       spaceLevel,
       activity,
-    })
-  }, [population, foodLevel, waterLevel, spaceLevel, activity])
+    });
+  }, [population, foodLevel, waterLevel, spaceLevel, activity]);
 
   const fallbackMessage = rendererFailed
-    ? 'This device could not start the 3D habitat. Use the population numbers and graph to continue the investigation.'
-    : 'Animated deer are unavailable, so the habitat is using simple deer markers. Population numbers remain accurate.'
+    ? "This device could not start the optional 3D view. This habitat board shows the same population and resource conditions."
+    : "The habitat is using lightweight deer markers. Population numbers remain accurate.";
   const displayedPopulation = Number.isFinite(population)
     ? Math.max(0, population)
-    : 0
+    : 0;
+  const visibleMarkerCount = Math.min(10, Math.ceil(displayedPopulation / 5));
+  const resourceLabels = [
+    ["Food", foodLevel],
+    ["Water", waterLevel],
+    ["Space", spaceLevel],
+  ] as const;
 
   return (
     <div ref={hostRef} className={className} style={hostStyle}>
       {rendererFailed ? (
         <div style={rendererFallbackStyle}>
-          <div role="img" aria-label="Simple fenced meadow" />
-          <p role="status" style={{ maxWidth: '38rem', margin: 0, fontWeight: 700 }}>
-            {fallbackMessage}
-          </p>
+          <div style={fallbackBoardStyle}>
+            <div
+              role="img"
+              aria-label={`Habitat board with ${visibleMarkerCount} approximate deer markers representing a simulated population of ${displayedPopulation}. Food is ${foodLevel}, water is ${waterLevel}, and space is ${spaceLevel}.`}
+              style={fallbackHerdStyle}
+            >
+              {Array.from({ length: visibleMarkerCount }, (_, index) => (
+                <span
+                  key={index}
+                  aria-hidden="true"
+                  style={{ fontSize: "1.8rem" }}
+                >
+                  ●
+                </span>
+              ))}
+              {visibleMarkerCount === 0 ? (
+                <strong>No deer markers</strong>
+              ) : null}
+            </div>
+            <div style={fallbackResourcesStyle}>
+              {resourceLabels.map(([label, level]) => (
+                <div key={label} style={fallbackResourceStyle}>
+                  <strong>{label}</strong>
+                  <br />
+                  {level}
+                </div>
+              ))}
+            </div>
+            <p role="status" style={{ margin: 0, fontWeight: 700 }}>
+              {fallbackMessage} The graph and values are authoritative.
+            </p>
+          </div>
         </div>
       ) : (
         <canvas
@@ -208,13 +315,19 @@ export function HabitatCanvas({
         />
       )}
 
-      {assetStatus !== 'ready' && !rendererFailed ? (
+      {assetStatus !== "ready" && !rendererFailed ? (
         <div role="status" aria-live="polite" style={statusStyle}>
-          {assetStatus === 'loading'
-            ? 'Loading the animated deer habitat…'
+          {assetStatus === "loading"
+            ? "Preparing the habitat view…"
             : fallbackMessage}
         </div>
       ) : null}
+
+      {assetStatus === "ready" && !rendererFailed ? (
+        <div style={markerNoteStyle}>
+          Up to 10 markers represent the herd. The graph and values are exact.
+        </div>
+      ) : null}
     </div>
-  )
+  );
 }

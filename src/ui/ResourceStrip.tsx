@@ -1,55 +1,50 @@
-import { getResourceCapacity } from '../simulation/carryingCapacityModel'
-import type { ResourceKey, ResourceLevels } from '../simulation/types'
+import type { ResourceCapacities, ResourceKey } from "../simulation/types";
 
-interface ResourceStripProps {
-  resources: ResourceLevels
-  limitingFactors: readonly ResourceKey[]
-  revealCapacity: boolean
-}
-
-const RESOURCE_META: Readonly<Record<ResourceKey, { label: string; symbol: string }>> = {
-  food: { label: 'Food', symbol: 'F' },
-  water: { label: 'Water', symbol: 'W' },
-  space: { label: 'Habitat space', symbol: 'S' },
-}
-
-const RESOURCE_ORDER: readonly ResourceKey[] = ['food', 'water', 'space']
+const LABELS: Record<ResourceKey, { title: string; symbol: string }> = {
+  food: { title: "Food", symbol: "F" },
+  water: { title: "Water", symbol: "W" },
+  space: { title: "Habitat space", symbol: "S" },
+};
 
 export function ResourceStrip({
-  resources,
+  base,
+  effective,
   limitingFactors,
-  revealCapacity,
-}: ResourceStripProps) {
+}: {
+  base: ResourceCapacities;
+  effective: ResourceCapacities;
+  limitingFactors: readonly ResourceKey[];
+}) {
   return (
-    <section className="resource-strip" aria-label="Habitat resource levels">
-      {RESOURCE_ORDER.map((resource) => {
-        const meta = RESOURCE_META[resource]
-        const level = resources[resource]
-        const isLimiting = revealCapacity && limitingFactors.includes(resource)
-
+    <section
+      className="resource-strip"
+      aria-label="Habitat resource capacities"
+    >
+      {(Object.keys(LABELS) as ResourceKey[]).map((resource) => {
+        const limiting = limitingFactors.includes(resource);
+        const seasonalDifference = effective[resource] - base[resource];
         return (
           <article
+            className={`resource-card resource-card--${resource} ${limiting ? "is-limiting" : ""}`}
             key={resource}
-            className={`resource-card resource-card--${resource}${isLimiting ? ' is-limiting' : ''}`}
           >
-            <span className="resource-symbol" aria-hidden="true">{meta.symbol}</span>
+            <span className="resource-symbol" aria-hidden="true">
+              {LABELS[resource].symbol}
+            </span>
             <div>
-              <span>{meta.label}</span>
-              <strong>{capitalize(level)}</strong>
+              <span>{LABELS[resource].title}</span>
+              <strong>Supports {effective[resource]} deer</strong>
               <small>
-                {revealCapacity
-                  ? `supports about ${getResourceCapacity(level)} deer`
-                  : 'capacity hidden until round 1'}
+                Base {base[resource]}
+                {seasonalDifference === 0
+                  ? " • no seasonal change"
+                  : ` • seasonal ${seasonalDifference > 0 ? "+" : ""}${seasonalDifference}`}
               </small>
             </div>
-            {isLimiting && <span className="limiting-badge">Limiting</span>}
+            {limiting ? <span className="limiting-badge">Limiting</span> : null}
           </article>
-        )
+        );
       })}
     </section>
-  )
-}
-
-function capitalize(value: string): string {
-  return `${value.charAt(0).toUpperCase()}${value.slice(1)}`
+  );
 }

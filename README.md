@@ -1,50 +1,67 @@
 # Habitat Balance Lab
 
-An iPad-first, 10–15 minute biology investigation about carrying capacity and limiting factors. Students observe a stable deer population, change one resource, run five deterministic simulation rounds, choose graph evidence, and write a guided CER.
+Habitat Balance Lab is an anonymous, iPad-first biology mission for ninth-grade
+students. In about 15–20 minutes, students connect limiting resources, changing
+carrying capacity, births, deaths, and migration across one shared class season.
 
-## Classroom flow
+## Student flow
 
-1. Predict what a 30-deer population will do under the starting conditions.
-2. Run two baseline rounds and reveal the resource-based carrying capacity.
-3. Choose one controlled event: food shortage, food restoration, or mild drought.
-4. Hold that condition steady through rounds 3–5.
-5. Select one graph point before and one after the change.
-6. Complete a graph interpretation and CER.
-7. Review the anonymous mission report or explore the optional sandbox.
+`Briefing → 2 baseline rounds → 6 stewardship rounds → mini-CER → resilience profile → replay`
 
-The first required scenario is intentionally deer-only. Predators, scores, student identity, leaderboards, Google Sheets writes, and deployment are not part of v1.
+Students enter a 4–6-character class code, predict a stable 30-deer baseline,
+then complete two deterministic rounds. In rounds 3–8 they inspect N and K,
+choose one permanent resource improvement, predict the population response,
+commit both choices, reveal a seeded event, and review the causal accounting.
+Every valid class code includes all six events exactly once in a stable order.
 
-## Run locally
+The results screen shows N and K, a round timeline, a guided mini-CER, and four
+independent resilience dimensions. It does not award points, ranks, or a
+“maximize deer” score.
+
+## Run and verify locally
 
 ```text
 npm install
 npm run dev
-```
-
-Useful checks:
-
-```text
 npm run test
 npm run lint
 npm run build
 ```
 
-## Model
+## Simplified classroom model
 
-- Resource levels are `Low`, `Medium`, and `High`, supporting approximately 20, 30, or 40 deer.
-- Carrying capacity is the minimum of food, water, and habitat-space capacity.
-- Tied minimum resources are reported as co-limiting.
-- Each round moves the population halfway toward capacity, rounded away from zero.
-- The model is deterministic and intentionally simplified for causal reasoning.
+- Initial base capacities are food 30, water 40, and habitat space 40.
+- Effective capacity is the base plus a decaying seasonal modifier, clamped to
+  10–50; K is the minimum effective resource capacity.
+- All resources tied at the minimum are co-limiting.
+- Births are `roundHalfUp(0.30 × N)`.
+- Baseline deaths are `roundHalfUp((0.05 × N) + (0.25 × N² / K))`.
+- Disease adds density-dependent deaths. Immigration and emigration change N,
+  not K.
+- Rounds are abstract habitat periods, not literal years.
 
-The numerical TypeScript simulation is the scientific source of truth. The Three.js deer herd is an approximate visual representation of one model per five simulated deer.
+The numerical TypeScript model and graph are authoritative. The optional
+Three.js habitat uses at most ten procedural deer markers and never calculates
+an outcome. WebGL, reduced-motion, or performance constraints can switch to a
+fully supported simple habitat without changing results.
 
-## Privacy and saving
+## Seeded events and privacy
 
-The app has no login and collects no student name, period, or score. The result saver is preview-only: it displays structured anonymous data in the results screen but stores and transmits nothing.
+Class codes normalize to uppercase `A–Z` and `2–9`; spaces and hyphens are
+ignored. The code and simulation version seed a fixed six-event shuffle. Timing,
+animation, actions, reloads, and device performance do not consume this random
+stream.
 
-For a future teacher-approved Sheets integration, the same result can be flattened into separate `Sessions` and `Rounds` rows. That mapping is visible in the teacher/debug preview but is not sent anywhere.
+Progress and the most recent result stay in versioned `localStorage`. The app
+stores no name, email, class period, analytics ID, login, or device identifier,
+and sends no result to a server. A random run ID exists only on the device.
 
-## Asset credit
+## Project boundaries
 
-`Deer.gltf` is from Quaternius' LowPoly Models collection and is provided under CC0 1.0 Universal. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and `public/assets/animals/LICENSE-Quaternius.txt`.
+React and TypeScript own the mission and model. Three.js is optional visual
+feedback. There is no Phaser migration, backend, multiplayer, leaderboard,
+Google Sheets write, predator population, or free-edit sandbox in this version.
+No deployment or public preview is implied by a successful local build.
+
+See `docs/handoffs/PROJECT_CONTEXT.md` for durable decisions and
+`docs/handoffs/CURRENT_STATUS.md` for the latest verified implementation state.

@@ -1,196 +1,164 @@
-import { useId } from 'react'
-import type { GraphEvidencePoint } from '../learning/resultSchema'
+import { HABITAT_EVENTS } from "../simulation/catalogs";
+import type { PopulationGraphPoint } from "../app/graphData";
 
-export interface PopulationGraphPoint {
-  round: number
-  deerPopulation: number
-  carryingCapacity: number
-}
-
-interface PopulationGraphProps {
-  points: readonly PopulationGraphPoint[]
-  showCapacity: boolean
-  showIntervention?: boolean
-  evidenceMode?: boolean
-  selectedPreRound?: number | null
-  selectedPostRound?: number | null
-  onSelectEvidence?: (point: GraphEvidencePoint) => void
-  title?: string
-}
-
-const VIEW_WIDTH = 640
-const VIEW_HEIGHT = 330
-const PLOT = { left: 62, right: 22, top: 24, bottom: 52 }
-const MAX_ROUND = 5
-const MAX_POPULATION = 50
-const Y_TICKS = [0, 10, 20, 30, 40, 50]
+const WIDTH = 720;
+const HEIGHT = 390;
+const MARGIN = { top: 28, right: 28, bottom: 58, left: 62 };
+const PLOT_WIDTH = WIDTH - MARGIN.left - MARGIN.right;
+const PLOT_HEIGHT = HEIGHT - MARGIN.top - MARGIN.bottom;
+const MAX_Y = 60;
 
 export function PopulationGraph({
   points,
-  showCapacity,
-  showIntervention = false,
-  evidenceMode = false,
-  selectedPreRound = null,
-  selectedPostRound = null,
-  onSelectEvidence,
-  title = 'Deer population across simulation rounds',
-}: PopulationGraphProps) {
-  const titleId = useId()
-  const descriptionId = useId()
-  const populationPath = linePath(points, 'deerPopulation')
-  const capacityPath = stepPath(points)
+  title = "Deer population and carrying capacity",
+}: {
+  points: readonly PopulationGraphPoint[];
+  title?: string;
+}) {
+  const x = (round: number) => MARGIN.left + (round / 8) * PLOT_WIDTH;
+  const y = (value: number) =>
+    MARGIN.top + PLOT_HEIGHT - (value / MAX_Y) * PLOT_HEIGHT;
+  const populationPath = points
+    .map(
+      (point, index) =>
+        `${index ? "L" : "M"} ${x(point.round)} ${y(point.deerPopulation)}`,
+    )
+    .join(" ");
+  const capacityPath = points
+    .map(
+      (point, index) =>
+        `${index ? "L" : "M"} ${x(point.round)} ${y(point.carryingCapacity)}`,
+    )
+    .join(" ");
+  const description = points
+    .map(
+      (point) =>
+        `Round ${point.round}: ${point.deerPopulation} deer, carrying capacity ${point.carryingCapacity}${point.eventId ? `, ${HABITAT_EVENTS[point.eventId].title}` : ""}`,
+    )
+    .join(". ");
 
   return (
-    <figure className="population-graph" aria-labelledby={titleId}>
+    <figure className="population-graph panel">
       <div className="graph-heading">
         <div>
           <p className="eyebrow">Live evidence</p>
-          <h2 id={titleId}>{title}</h2>
+          <h2>{title}</h2>
         </div>
         <div className="graph-legend" aria-label="Graph legend">
-          <span><i className="legend-line legend-line--population" />Deer</span>
-          {showCapacity && (
-            <span><i className="legend-line legend-line--capacity" />Capacity</span>
-          )}
+          <span>
+            <i className="legend-line" /> Deer population N
+          </span>
+          <span>
+            <i className="legend-line legend-line--capacity" /> Carrying
+            capacity K
+          </span>
         </div>
       </div>
-
       <svg
         className="graph-svg"
-        viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`}
+        viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         role="img"
-        aria-labelledby={`${titleId} ${descriptionId}`}
+        aria-label={`${title}. ${description}`}
       >
-        <desc id={descriptionId}>
-          A line graph with simulation rounds zero through five on the horizontal
-          axis and deer population zero through fifty on the vertical axis.
-        </desc>
-
-        {Y_TICKS.map((tick) => (
+        {[0, 10, 20, 30, 40, 50, 60].map((tick) => (
           <g key={tick}>
             <line
               className="graph-grid-line"
-              x1={PLOT.left}
-              x2={VIEW_WIDTH - PLOT.right}
-              y1={yPosition(tick)}
-              y2={yPosition(tick)}
+              x1={MARGIN.left}
+              x2={WIDTH - MARGIN.right}
+              y1={y(tick)}
+              y2={y(tick)}
             />
-            <text className="graph-axis-label" x={PLOT.left - 12} y={yPosition(tick) + 5} textAnchor="end">
+            <text
+              className="graph-axis-label"
+              x={MARGIN.left - 12}
+              y={y(tick) + 5}
+              textAnchor="end"
+            >
               {tick}
             </text>
           </g>
         ))}
-
-        {Array.from({ length: MAX_ROUND + 1 }, (_, round) => (
+        {Array.from({ length: 9 }, (_, round) => (
           <g key={round}>
             <line
               className="graph-tick"
-              x1={xPosition(round)}
-              x2={xPosition(round)}
-              y1={VIEW_HEIGHT - PLOT.bottom}
-              y2={VIEW_HEIGHT - PLOT.bottom + 7}
+              x1={x(round)}
+              x2={x(round)}
+              y1={HEIGHT - MARGIN.bottom}
+              y2={HEIGHT - MARGIN.bottom + 6}
             />
             <text
               className="graph-axis-label"
-              x={xPosition(round)}
-              y={VIEW_HEIGHT - PLOT.bottom + 28}
+              x={x(round)}
+              y={HEIGHT - MARGIN.bottom + 24}
               textAnchor="middle"
             >
               {round}
             </text>
           </g>
         ))}
-
-        <text className="graph-axis-title" x={VIEW_WIDTH / 2} y={VIEW_HEIGHT - 8} textAnchor="middle">
-          Simulation round
-        </text>
-        <text
-          className="graph-axis-title"
-          x={18}
-          y={VIEW_HEIGHT / 2}
-          textAnchor="middle"
-          transform={`rotate(-90 18 ${VIEW_HEIGHT / 2})`}
-        >
-          Deer population
-        </text>
-
-        {showIntervention && (
-          <g>
-            <line
-              className="graph-intervention-line"
-              x1={xPosition(3)}
-              x2={xPosition(3)}
-              y1={PLOT.top}
-              y2={VIEW_HEIGHT - PLOT.bottom}
-            />
-            <text className="graph-intervention-label" x={xPosition(3) + 8} y={PLOT.top + 16}>
-              Resource change
-            </text>
-          </g>
-        )}
-
-        {showCapacity && capacityPath && (
-          <path className="graph-capacity-path" d={capacityPath} />
-        )}
-        {populationPath && <path className="graph-population-path" d={populationPath} />}
-
+        <path className="graph-capacity-path" d={capacityPath} />
+        <path className="graph-population-path" d={populationPath} />
         {points.map((point) => (
           <g key={point.round}>
             <circle
               className="graph-point"
-              cx={xPosition(point.round)}
-              cy={yPosition(point.deerPopulation)}
-              r={7}
+              cx={x(point.round)}
+              cy={y(point.deerPopulation)}
+              r="7"
             />
             <text
               className="graph-point-label"
-              x={xPosition(point.round)}
-              y={yPosition(point.deerPopulation) - 13}
+              x={x(point.round)}
+              y={y(point.deerPopulation) - 13}
               textAnchor="middle"
             >
               {point.deerPopulation}
             </text>
           </g>
         ))}
+        <text
+          className="graph-axis-title"
+          x={MARGIN.left + PLOT_WIDTH / 2}
+          y={HEIGHT - 8}
+          textAnchor="middle"
+        >
+          Simulation round
+        </text>
+        <text
+          className="graph-axis-title"
+          transform={`translate(18 ${MARGIN.top + PLOT_HEIGHT / 2}) rotate(-90)`}
+          textAnchor="middle"
+        >
+          Number of deer
+        </text>
       </svg>
-
-      {evidenceMode && onSelectEvidence && (
-        <div className="evidence-picker" aria-label="Choose two graph points as evidence">
-          <p>Select one point from before the change and one from after it.</p>
-          <div className="evidence-groups">
-            <EvidenceGroup
-              label="Before change"
-              points={points.filter((point) => point.round <= 2)}
-              selectedRound={selectedPreRound}
-              onSelect={onSelectEvidence}
-            />
-            <EvidenceGroup
-              label="After change"
-              points={points.filter((point) => point.round >= 3)}
-              selectedRound={selectedPostRound}
-              onSelect={onSelectEvidence}
-            />
-          </div>
-        </div>
-      )}
-
       <details className="graph-data">
         <summary>View exact graph values</summary>
         <div className="table-scroll">
           <table>
             <thead>
               <tr>
-                <th scope="col">Round</th>
-                <th scope="col">Deer</th>
-                {showCapacity && <th scope="col">Capacity</th>}
+                <th>Round</th>
+                <th>N</th>
+                <th>K</th>
+                <th>Event</th>
               </tr>
             </thead>
             <tbody>
               {points.map((point) => (
                 <tr key={point.round}>
-                  <th scope="row">{point.round}</th>
+                  <td>{point.round}</td>
                   <td>{point.deerPopulation}</td>
-                  {showCapacity && <td>{point.carryingCapacity}</td>}
+                  <td>{point.carryingCapacity}</td>
+                  <td>
+                    {point.eventId
+                      ? HABITAT_EVENTS[point.eventId].title
+                      : point.round <= 2
+                        ? "Baseline"
+                        : "—"}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -198,79 +166,5 @@ export function PopulationGraph({
         </div>
       </details>
     </figure>
-  )
-}
-
-interface EvidenceGroupProps {
-  label: string
-  points: readonly PopulationGraphPoint[]
-  selectedRound: number | null
-  onSelect: (point: GraphEvidencePoint) => void
-}
-
-function EvidenceGroup({ label, points, selectedRound, onSelect }: EvidenceGroupProps) {
-  const phase = label === 'Before change' ? 'pre-intervention' : 'post-intervention'
-
-  return (
-    <fieldset className="evidence-group">
-      <legend>{label}</legend>
-      <div className="evidence-buttons">
-        {points.map((point) => (
-          <button
-            key={point.round}
-            type="button"
-            className="evidence-button"
-            aria-pressed={selectedRound === point.round}
-            onClick={() =>
-              onSelect({
-                phase,
-                round: point.round,
-                deerPopulation: point.deerPopulation,
-              })
-            }
-          >
-            Round {point.round}
-            <strong>{point.deerPopulation} deer</strong>
-          </button>
-        ))}
-      </div>
-    </fieldset>
-  )
-}
-
-function linePath(
-  points: readonly PopulationGraphPoint[],
-  key: 'deerPopulation',
-): string {
-  return points
-    .map((point, index) => {
-      const command = index === 0 ? 'M' : 'L'
-      return `${command} ${xPosition(point.round)} ${yPosition(point[key])}`
-    })
-    .join(' ')
-}
-
-function stepPath(points: readonly PopulationGraphPoint[]): string {
-  if (points.length === 0) {
-    return ''
-  }
-
-  const [first, ...rest] = points
-  let path = `M ${xPosition(first.round)} ${yPosition(first.carryingCapacity)}`
-
-  for (const point of rest) {
-    path += ` H ${xPosition(point.round)} V ${yPosition(point.carryingCapacity)}`
-  }
-
-  return path
-}
-
-function xPosition(round: number): number {
-  const plotWidth = VIEW_WIDTH - PLOT.left - PLOT.right
-  return PLOT.left + (round / MAX_ROUND) * plotWidth
-}
-
-function yPosition(value: number): number {
-  const plotHeight = VIEW_HEIGHT - PLOT.top - PLOT.bottom
-  return PLOT.top + ((MAX_POPULATION - value) / MAX_POPULATION) * plotHeight
+  );
 }

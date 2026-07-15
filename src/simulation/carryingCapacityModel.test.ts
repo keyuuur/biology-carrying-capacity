@@ -1,96 +1,152 @@
-import { describe, expect, it } from 'vitest'
-
+import { describe, expect, it } from "vitest";
 import {
-  calculateCarryingCapacity,
-  calculateNextPopulation,
-  calculatePopulationChange,
+  calculateCapacity,
+  calculateDemographics,
+  classifyPopulationChange,
   createEcosystemState,
-  INITIAL_DEER_POPULATION,
-  INITIAL_RESOURCES,
-  runRound,
-} from './carryingCapacityModel'
-import type { InterventionId } from './types'
+  resolveRound,
+} from "./carryingCapacityModel";
+import type { EcosystemState, StewardshipDecision } from "./types";
 
-describe('calculateCarryingCapacity', () => {
-  it('identifies one limiting factor', () => {
-    expect(
-      calculateCarryingCapacity({ food: 'low', water: 'high', space: 'medium' }),
-    ).toEqual({
-      carryingCapacity: 20,
-      limitingFactors: ['food'],
-    })
-  })
-
-  it('reports every resource tied for the minimum', () => {
-    expect(
-      calculateCarryingCapacity({ food: 'medium', water: 'medium', space: 'high' }),
-    ).toEqual({
-      carryingCapacity: 30,
-      limitingFactors: ['food', 'water'],
-    })
-
-    expect(
-      calculateCarryingCapacity({ food: 'low', water: 'low', space: 'low' }),
-    ).toEqual({
-      carryingCapacity: 20,
-      limitingFactors: ['food', 'water', 'space'],
-    })
-  })
-})
-
-describe('population movement', () => {
-  it('moves halfway toward capacity from below, rounding away from the start', () => {
-    expect(calculatePopulationChange(30, 39)).toBe(5)
-    expect(calculateNextPopulation(30, 39)).toBe(35)
-  })
-
-  it('does not change a population already at capacity', () => {
-    expect(calculatePopulationChange(30, 30)).toBe(0)
-    expect(calculateNextPopulation(30, 30)).toBe(30)
-  })
-
-  it('moves halfway toward capacity from above', () => {
-    expect(calculatePopulationChange(30, 21)).toBe(-5)
-    expect(calculateNextPopulation(30, 21)).toBe(25)
-  })
-
-  it('never overshoots capacity or produces a negative population', () => {
-    expect(calculateNextPopulation(20, 21)).toBe(21)
-    expect(calculateNextPopulation(21, 20)).toBe(20)
-    expect(calculateNextPopulation(1, 0)).toBe(0)
-  })
-})
-
-describe('scenario rounds', () => {
-  it('creates the planned stable starting state', () => {
-    expect(createEcosystemState()).toEqual({
+describe("stewardship population model", () => {
+  it("creates the approved starting habitat", () => {
+    const state = createEcosystemState();
+    expect(state).toEqual({
       round: 0,
-      resources: INITIAL_RESOURCES,
-      deerPopulation: INITIAL_DEER_POPULATION,
+      baseResources: { food: 30, water: 40, space: 40 },
+      modifiers: { food: 0, water: 0, space: 0 },
+      deerPopulation: 30,
+    });
+    expect(calculateCapacity(state.baseResources, state.modifiers)).toEqual({
+      effectiveResources: { food: 30, water: 40, space: 40 },
       carryingCapacity: 30,
-      limitingFactors: ['food'],
-    })
-  })
+      limitingFactors: ["food"],
+    });
+  });
 
   it.each([
-    ['food-shortage', [30, 25, 22, 21]],
-    ['food-restoration', [30, 35, 38, 39]],
-    ['mild-drought', [30, 30, 30, 30]],
-  ] satisfies [InterventionId, number[]][])('%s produces the expected sequence', (id, expected) => {
-    const populations = runInterventionSequence(id)
-    expect(populations).toEqual(expected)
-  })
-})
+    [30, 30, 9, 2, 7, 30],
+    [20, 30, 6, 1, 3, 22],
+    [40, 30, 12, 2, 13, 37],
+    [30, 35, 9, 2, 6, 31],
+  ])(
+    "accounts for N=%i and K=%i",
+    (population, capacity, births, natural, density, next) => {
+      const result = calculateDemographics(population, capacity, null);
+      expect(result).toMatchObject({
+        births,
+        naturalDeaths: natural,
+        densityDeaths: density,
+      });
+      expect(population + births - natural - density).toBe(next);
+    },
+  );
 
-function runInterventionSequence(intervention: InterventionId): number[] {
-  let state = createEcosystemState()
-  const populations = [state.deerPopulation]
+  it("keeps both baseline rounds stable with visible turnover", () => {
+    const first = resolveRound(createEcosystemState(), null, null);
+    const second = resolveRound(first.stateAfter, null, null);
+    expect([first.deerAfter, second.deerAfter]).toEqual([30, 30]);
+    expect(first.demographics).toEqual({
+      births: 9,
+      naturalDeaths: 2,
+      densityDeaths: 7,
+      eventDeaths: 0,
+      immigration: 0,
+      emigration: 0,
+    });
+  });
 
-  for (let index = 0; index < 3; index += 1) {
-    const transition = runRound(state, index === 0 ? intervention : null)
-    state = transition.nextState
-    populations.push(state.deerPopulation)
-  }
+  it("applies action, event, capacity, mortality, and modifier decay in order", () => {
+    const state: EcosystemState = {
+      ...createEcosystemState(),
+      round: 2,
+    };
+    const decision: StewardshipDecision = {
+      round: 3,
+      actionId: "restore-food",
+      prediction: "decrease",
+    };
+    const result = resolveRound(state, decision, "drought");
 
-  return populations
-}
+    expect(result.stateAfter.baseResources.food).toBe(35);
+    expect(result.effectiveResources).toEqual({
+      food: 35,
+      water: 25,
+      space: 40,
+    });
+    expect(result.carryingCapacity).toBe(25);
+    expect(result.limitingFactors).toEqual(["water"]);
+    expect(result.stateAfter.modifiers.water).toBe(-10);
+    expect(result.stateAfter.deerPopulation).toBe(28);
+  });
+
+  it("keeps migration separate from carrying capacity", () => {
+    const state = { ...createEcosystemState(), round: 2 };
+    const decision: StewardshipDecision = {
+      round: 3,
+      actionId: "restore-food",
+      prediction: "increase",
+    };
+    const result = resolveRound(state, decision, "immigration");
+    expect(result.carryingCapacity).toBe(35);
+    expect(result.demographics.immigration).toBe(5);
+    expect(result.deerAfter).toBe(36);
+  });
+
+  it("reports disease deaths as density dependent", () => {
+    expect(calculateDemographics(30, 30, "disease").eventDeaths).toBe(2);
+    expect(
+      calculateDemographics(40, 20, "disease").eventDeaths,
+    ).toBeGreaterThan(2);
+  });
+
+  it("recognizes tied co-limiting resources and approved prediction bands", () => {
+    expect(
+      calculateCapacity(
+        { food: 30, water: 30, space: 40 },
+        { food: 0, water: 0, space: 0 },
+      ).limitingFactors,
+    ).toEqual(["food", "water"]);
+    expect(classifyPopulationChange(30, 32)).toBe("increase");
+    expect(classifyPopulationChange(30, 28)).toBe("decrease");
+    expect(classifyPopulationChange(30, 31)).toBe("remain-stable");
+  });
+
+  it("makes the matching stewardship action mitigate each resource shock", () => {
+    const state = { ...createEcosystemState(), round: 2 };
+    const decision = (
+      actionId: StewardshipDecision["actionId"],
+    ): StewardshipDecision => ({
+      round: 3,
+      actionId,
+      prediction: "decrease",
+    });
+    const droughtWithWater = resolveRound(
+      state,
+      decision("protect-water"),
+      "drought",
+    );
+    const droughtWithoutWater = resolveRound(
+      state,
+      decision("restore-food"),
+      "drought",
+    );
+    expect(droughtWithWater.carryingCapacity).toBeGreaterThan(
+      droughtWithoutWater.carryingCapacity,
+    );
+
+    const stormWithSpace = resolveRound(
+      state,
+      decision("restore-space"),
+      "severe-storm",
+    );
+    const stormWithoutSpace = resolveRound(
+      state,
+      decision("restore-food"),
+      "severe-storm",
+    );
+    expect(stormWithSpace.carryingCapacity).toBeGreaterThan(
+      stormWithoutSpace.carryingCapacity,
+    );
+  });
+});

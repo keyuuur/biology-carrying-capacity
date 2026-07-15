@@ -1,54 +1,102 @@
 import {
-  createSessionResult,
-  type GraphEvidencePoint,
-  type SessionResult,
-} from '../learning/resultSchema'
-import {
   createEcosystemState,
-  runRound,
-} from '../simulation/carryingCapacityModel'
+  resolveRound,
+} from "../simulation/carryingCapacityModel";
+import { createSeededEventOrder } from "../simulation/seededEvents";
 import type {
   EcosystemState,
-  InterventionId,
+  EventId,
   PopulationPrediction,
-} from '../simulation/types'
+  RoundOutcome,
+  SeedDescriptor,
+  StewardshipActionId,
+  StewardshipDecision,
+} from "../simulation/types";
+import {
+  createMiniCerDraft,
+  validateMiniCer,
+  type MiniCerDraft,
+} from "../learning/miniCer";
 
 export type MissionPhase =
-  | 'briefing'
-  | 'simulation'
-  | 'cer'
-  | 'results'
-  | 'sandbox'
+  | "briefing"
+  | "baseline"
+  | "stewardship"
+  | "mini-cer"
+  | "results";
+export type StewardshipStep = "choose" | "committed" | "revealed" | "resolved";
+
+export interface DecisionDraft {
+  actionId: StewardshipActionId | null;
+  prediction: PopulationPrediction | null;
+}
 
 export interface MissionState {
-  phase: MissionPhase
-  ecosystem: EcosystemState
-  session: SessionResult
+  schemaVersion: "2.0.0";
+  simulationVersion: "2.0.0";
+  runId: string;
+  startedAt: string;
+  completedAt: string | null;
+  phase: MissionPhase;
+  classCodeInput: string;
+  seed: SeedDescriptor | null;
+  eventOrder: EventId[];
+  ecosystem: EcosystemState;
+  outcomes: RoundOutcome[];
+  baselinePrediction: PopulationPrediction | null;
+  decisionDraft: DecisionDraft;
+  committedDecision: StewardshipDecision | null;
+  stewardshipStep: StewardshipStep;
+  revealedEvent: EventId | null;
+  cer: MiniCerDraft;
 }
 
 export type MissionAction =
-  | { type: 'set-baseline-prediction'; prediction: PopulationPrediction }
-  | { type: 'start-mission' }
-  | { type: 'choose-intervention'; intervention: InterventionId }
-  | { type: 'set-intervention-prediction'; prediction: PopulationPrediction }
-  | { type: 'run-round' }
-  | { type: 'select-evidence'; point: GraphEvidencePoint }
-  | { type: 'set-interpretation'; value: string }
-  | { type: 'set-claim'; value: string }
-  | { type: 'set-reasoning'; value: string }
-  | { type: 'complete-mission'; completedAt?: string }
-  | { type: 'open-sandbox' }
-  | { type: 'return-to-results' }
-  | { type: 'restart' }
+  | { type: "set-class-code"; value: string }
+  | { type: "set-baseline-prediction"; value: PopulationPrediction }
+  | { type: "start-mission" }
+  | { type: "run-baseline-round" }
+  | { type: "choose-action"; value: StewardshipActionId }
+  | { type: "set-stewardship-prediction"; value: PopulationPrediction }
+  | { type: "commit-decision" }
+  | { type: "reveal-event" }
+  | { type: "resolve-stewardship-round" }
+  | { type: "continue-stewardship" }
+  | { type: "set-cer"; value: MiniCerDraft }
+  | { type: "complete-mission"; completedAt?: string }
+  | { type: "restart-same-code" }
+  | { type: "restart-new-code" };
 
-export function createMissionState(): MissionState {
-  const ecosystem = createEcosystemState()
+function createRunId() {
+  return `anonymous-${crypto.randomUUID()}`;
+}
 
+export function createMissionState(
+  options: {
+    runId?: string;
+    startedAt?: string;
+    classCodeInput?: string;
+  } = {},
+): MissionState {
   return {
-    phase: 'briefing',
-    ecosystem,
-    session: createSessionResult({ startingState: ecosystem }),
-  }
+    schemaVersion: "2.0.0",
+    simulationVersion: "2.0.0",
+    runId: options.runId ?? createRunId(),
+    startedAt: options.startedAt ?? new Date().toISOString(),
+    completedAt: null,
+    phase: "briefing",
+    classCodeInput: options.classCodeInput ?? "",
+    seed: null,
+    eventOrder: [],
+    ecosystem: createEcosystemState(),
+    outcomes: [],
+    baselinePrediction: null,
+    decisionDraft: { actionId: null, prediction: null },
+    committedDecision: null,
+    stewardshipStep: "choose",
+    revealedEvent: null,
+    cer: createMiniCerDraft(),
+  };
 }
 
 export function missionReducer(
@@ -56,176 +104,140 @@ export function missionReducer(
   action: MissionAction,
 ): MissionState {
   switch (action.type) {
-    case 'set-baseline-prediction':
-      return updateSession(state, {
-        ...state.session,
-        predictions: {
-          ...state.session.predictions,
-          baseline: action.prediction,
-        },
-      })
-
-    case 'start-mission':
-      return state.phase === 'briefing' && state.session.predictions.baseline
-        ? { ...state, phase: 'simulation' }
-        : state
-
-    case 'choose-intervention':
+    case "set-class-code":
+      return state.phase === "briefing"
+        ? { ...state, classCodeInput: action.value }
+        : state;
+    case "set-baseline-prediction":
+      return state.phase === "briefing"
+        ? { ...state, baselinePrediction: action.value }
+        : state;
+    case "start-mission": {
+      if (state.phase !== "briefing" || !state.baselinePrediction) return state;
+      try {
+        const seeded = createSeededEventOrder(state.classCodeInput);
+        return {
+          ...state,
+          phase: "baseline",
+          classCodeInput: seeded.descriptor.classCode,
+          seed: seeded.descriptor,
+          eventOrder: seeded.events,
+        };
+      } catch {
+        return state;
+      }
+    }
+    case "run-baseline-round": {
+      if (state.phase !== "baseline" || state.ecosystem.round >= 2)
+        return state;
+      const outcome = resolveRound(state.ecosystem, null, null);
+      return {
+        ...state,
+        phase: outcome.round === 2 ? "stewardship" : "baseline",
+        ecosystem: outcome.stateAfter,
+        outcomes: [...state.outcomes, outcome],
+        stewardshipStep: "choose",
+      };
+    }
+    case "choose-action": {
+      if (state.phase !== "stewardship" || state.stewardshipStep !== "choose")
+        return state;
+      return {
+        ...state,
+        decisionDraft: { ...state.decisionDraft, actionId: action.value },
+      };
+    }
+    case "set-stewardship-prediction": {
+      if (state.phase !== "stewardship" || state.stewardshipStep !== "choose")
+        return state;
+      return {
+        ...state,
+        decisionDraft: { ...state.decisionDraft, prediction: action.value },
+      };
+    }
+    case "commit-decision": {
       if (
-        state.phase !== 'simulation' ||
-        state.ecosystem.round !== 2 ||
-        state.session.intervention === action.intervention
-      ) {
-        return state
-      }
-
-      return updateSession(state, {
-        ...state.session,
-        intervention: action.intervention,
-        predictions: {
-          ...state.session.predictions,
-          afterIntervention: null,
-        },
-      })
-
-    case 'set-intervention-prediction':
-      return state.phase === 'simulation' && state.ecosystem.round === 2
-        ? updateSession(state, {
-            ...state.session,
-            predictions: {
-              ...state.session.predictions,
-              afterIntervention: action.prediction,
-            },
-          })
-        : state
-
-    case 'run-round': {
-      if (!canRunRound(state)) {
-        return state
-      }
-
-      const intervention =
-        state.ecosystem.round === 2 ? state.session.intervention : null
-      const transition = runRound(state.ecosystem, intervention)
-      const nextRoundResults = [...state.session.rounds, transition.result]
-
+        state.phase !== "stewardship" ||
+        state.stewardshipStep !== "choose" ||
+        !state.decisionDraft.actionId ||
+        !state.decisionDraft.prediction
+      )
+        return state;
+      const decision: StewardshipDecision = {
+        round: state.ecosystem.round + 1,
+        actionId: state.decisionDraft.actionId,
+        prediction: state.decisionDraft.prediction,
+      };
       return {
         ...state,
-        phase: transition.nextState.round === 5 ? 'cer' : 'simulation',
-        ecosystem: transition.nextState,
-        session: {
-          ...state.session,
-          rounds: nextRoundResults,
-        },
-      }
+        committedDecision: decision,
+        stewardshipStep: "committed",
+      };
     }
-
-    case 'select-evidence': {
-      if (state.phase !== 'cer') {
-        return state
-      }
-
-      const selectedGraphEvidence =
-        action.point.phase === 'pre-intervention'
-          ? {
-              ...state.session.selectedGraphEvidence,
-              preIntervention: action.point,
-            }
-          : {
-              ...state.session.selectedGraphEvidence,
-              postIntervention: action.point,
-            }
-
-      return updateSession(state, {
-        ...state.session,
-        selectedGraphEvidence,
-      })
+    case "reveal-event": {
+      if (
+        state.phase !== "stewardship" ||
+        state.stewardshipStep !== "committed"
+      )
+        return state;
+      const event = state.eventOrder[state.ecosystem.round - 2];
+      if (!event) return state;
+      return { ...state, revealedEvent: event, stewardshipStep: "revealed" };
     }
-
-    case 'set-interpretation':
-      return updateSession(state, {
-        ...state.session,
-        graphInterpretation: action.value,
-      })
-
-    case 'set-claim':
-      return updateSession(state, {
-        ...state.session,
-        cer: { ...state.session.cer, claim: action.value },
-      })
-
-    case 'set-reasoning':
-      return updateSession(state, {
-        ...state.session,
-        cer: { ...state.session.cer, reasoning: action.value },
-      })
-
-    case 'complete-mission': {
-      if (!canCompleteMission(state)) {
-        return state
-      }
-
-      const pre = state.session.selectedGraphEvidence.preIntervention
-      const post = state.session.selectedGraphEvidence.postIntervention
-      const evidence = [
-        `Round ${pre?.round}: ${pre?.deerPopulation} deer`,
-        `Round ${post?.round}: ${post?.deerPopulation} deer`,
-      ]
-
+    case "resolve-stewardship-round": {
+      if (
+        state.phase !== "stewardship" ||
+        state.stewardshipStep !== "revealed" ||
+        !state.committedDecision ||
+        !state.revealedEvent ||
+        state.ecosystem.round >= 8
+      )
+        return state;
+      const outcome = resolveRound(
+        state.ecosystem,
+        state.committedDecision,
+        state.revealedEvent,
+      );
       return {
         ...state,
-        phase: 'results',
-        session: {
-          ...state.session,
-          completionState: 'complete',
-          completedAt: action.completedAt ?? new Date().toISOString(),
-          cer: { ...state.session.cer, evidence },
-        },
-      }
+        ecosystem: outcome.stateAfter,
+        outcomes: [...state.outcomes, outcome],
+        stewardshipStep: "resolved",
+      };
     }
-
-    case 'open-sandbox':
-      return state.phase === 'results' ? { ...state, phase: 'sandbox' } : state
-
-    case 'return-to-results':
-      return state.phase === 'sandbox' ? { ...state, phase: 'results' } : state
-
-    case 'restart':
-      return createMissionState()
+    case "continue-stewardship": {
+      if (state.phase !== "stewardship" || state.stewardshipStep !== "resolved")
+        return state;
+      if (state.ecosystem.round === 8) return { ...state, phase: "mini-cer" };
+      return {
+        ...state,
+        decisionDraft: { actionId: null, prediction: null },
+        committedDecision: null,
+        revealedEvent: null,
+        stewardshipStep: "choose",
+      };
+    }
+    case "set-cer":
+      return state.phase === "mini-cer"
+        ? { ...state, cer: structuredClone(action.value) }
+        : state;
+    case "complete-mission": {
+      if (
+        state.phase !== "mini-cer" ||
+        !validateMiniCer(state.cer, state.outcomes).complete
+      )
+        return state;
+      return {
+        ...state,
+        phase: "results",
+        completedAt: action.completedAt ?? new Date().toISOString(),
+      };
+    }
+    case "restart-same-code":
+      return createMissionState({
+        classCodeInput: state.seed?.classCode ?? state.classCodeInput,
+      });
+    case "restart-new-code":
+      return createMissionState();
   }
-}
-
-export function canRunRound(state: MissionState): boolean {
-  if (state.phase !== 'simulation' || state.ecosystem.round >= 5) {
-    return false
-  }
-
-  if (state.ecosystem.round === 2) {
-    return Boolean(
-      state.session.intervention &&
-        state.session.predictions.afterIntervention,
-    )
-  }
-
-  return true
-}
-
-export function canCompleteMission(state: MissionState): boolean {
-  const { selectedGraphEvidence, graphInterpretation, cer } = state.session
-
-  return Boolean(
-    state.phase === 'cer' &&
-      selectedGraphEvidence.preIntervention &&
-      selectedGraphEvidence.postIntervention &&
-      graphInterpretation.trim().length >= 10 &&
-      cer.claim.trim().length >= 10 &&
-      cer.reasoning.trim().length >= 10,
-  )
-}
-
-function updateSession(
-  state: MissionState,
-  session: SessionResult,
-): MissionState {
-  return { ...state, session }
 }

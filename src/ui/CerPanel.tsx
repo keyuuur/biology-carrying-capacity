@@ -1,173 +1,303 @@
-import { buildGraphPoints } from '../app/graphData'
-import { canCompleteMission, type MissionState } from '../app/missionState'
-import type { GraphEvidencePoint } from '../learning/resultSchema'
-import { getIntervention } from '../simulation/interventions'
-import { PopulationGraph } from './PopulationGraph'
+import type { Dispatch } from "react";
+import { buildGraphPoints } from "../app/graphData";
+import type { MissionAction, MissionState } from "../app/missionState";
+import {
+  CLAIM_LABELS,
+  getAvailableClaims,
+  validateMiniCer,
+  type CapacityDirection,
+  type DemographicProcess,
+  type MiniCerDraft,
+} from "../learning/miniCer";
+import { HABITAT_EVENTS } from "../simulation/catalogs";
+import type { EventId, ResourceKey } from "../simulation/types";
+import { PopulationGraph } from "./PopulationGraph";
 
-interface CerPanelProps {
-  state: MissionState
-  onSelectEvidence: (point: GraphEvidencePoint) => void
-  onInterpretationChange: (value: string) => void
-  onClaimChange: (value: string) => void
-  onReasoningChange: (value: string) => void
-  onComplete: () => void
-}
+const RESOURCE_LABELS: Record<ResourceKey, string> = {
+  food: "Food",
+  water: "Water",
+  space: "Habitat space",
+};
 
 export function CerPanel({
   state,
-  onSelectEvidence,
-  onInterpretationChange,
-  onClaimChange,
-  onReasoningChange,
-  onComplete,
-}: CerPanelProps) {
-  const { session } = state
-  const points = buildGraphPoints(session.startingState, session.rounds)
-  const pre = session.selectedGraphEvidence.preIntervention
-  const post = session.selectedGraphEvidence.postIntervention
-  const intervention = session.intervention
-    ? getIntervention(session.intervention)
-    : null
-  const complete = canCompleteMission(state)
+  dispatch,
+}: {
+  state: MissionState;
+  dispatch: Dispatch<MissionAction>;
+}) {
+  const validation = validateMiniCer(state.cer, state.outcomes);
+  const stewardshipOutcome = state.outcomes.find(
+    (round) => round.round === state.cer.stewardshipRound,
+  );
+  const update = (change: Partial<MiniCerDraft>) =>
+    dispatch({ type: "set-cer", value: { ...state.cer, ...change } });
+  const toggleProcess = (process: DemographicProcess) => {
+    const processes = state.cer.processes.includes(process)
+      ? state.cer.processes.filter((item) => item !== process)
+      : [...state.cer.processes, process];
+    update({ processes });
+  };
+  const driverChoices: Array<{ value: ResourceKey | EventId; label: string }> =
+    stewardshipOutcome
+      ? [
+          ...stewardshipOutcome.limitingFactors.map((resource) => ({
+            value: resource,
+            label: `${RESOURCE_LABELS[resource]} was limiting`,
+          })),
+          ...(stewardshipOutcome.eventId
+            ? [
+                {
+                  value: stewardshipOutcome.eventId,
+                  label: `${HABITAT_EVENTS[stewardshipOutcome.eventId].title} event`,
+                },
+              ]
+            : []),
+        ]
+      : [];
 
   return (
     <main className="cer-shell">
       <header className="cer-header">
         <div>
-          <p className="eyebrow">Final investigation step</p>
-          <h1>Build your evidence-based explanation</h1>
+          <p className="eyebrow">Guided mini-CER</p>
+          <h1 tabIndex={-1}>Use two graph points to explain your habitat</h1>
           <p>
-            Your event was <strong>{intervention?.title ?? 'the resource change'}</strong>.
-            Use exact graph values—not the animal animation—as scientific evidence.
+            Select a valid claim and connect the limiting resource or event to
+            K, demographics, and the population response.
           </p>
         </div>
-        <span className="no-score-badge">Mission report • no score</span>
+        <span className="no-score-badge">
+          Completion check · no automated science grade
+        </span>
       </header>
-
       <section className="cer-layout">
         <PopulationGraph
-          title="Choose evidence from your population graph"
-          points={points}
-          showCapacity
-          showIntervention
-          evidenceMode
-          selectedPreRound={pre?.round}
-          selectedPostRound={post?.round}
-          onSelectEvidence={onSelectEvidence}
+          points={buildGraphPoints(state.outcomes)}
+          title="Choose evidence from N and K"
         />
-
         <form
           className="cer-form"
           onSubmit={(event) => {
-            event.preventDefault()
-            onComplete()
+            event.preventDefault();
+            dispatch({ type: "complete-mission" });
           }}
         >
-          <div className="cer-section">
-            <label htmlFor="graph-interpretation">
-              <span>Graph interpretation</span>
-              <small>Describe the pattern before and after the resource change.</small>
+          <fieldset className="cer-fieldset">
+            <legend>1. Select a claim supported by this run</legend>
+            {getAvailableClaims(state.outcomes).map((claim) => (
+              <Choice
+                key={claim}
+                name="claim"
+                checked={state.cer.claimId === claim}
+                label={CLAIM_LABELS[claim]}
+                onChange={() => update({ claimId: claim })}
+              />
+            ))}
+          </fieldset>
+
+          <div className="cer-evidence-grid">
+            <label>
+              2. Baseline evidence
+              <select
+                value={state.cer.baselineRound ?? ""}
+                onChange={(event) =>
+                  update({ baselineRound: Number(event.target.value) })
+                }
+              >
+                <option value="" disabled>
+                  Choose round 0–2
+                </option>
+                {[0, 1, 2].map((round) => {
+                  const point = buildGraphPoints(state.outcomes).find(
+                    (item) => item.round === round,
+                  );
+                  return (
+                    <option key={round} value={round}>
+                      Round {round}: N {point?.deerPopulation}, K{" "}
+                      {point?.carryingCapacity}
+                    </option>
+                  );
+                })}
+              </select>
             </label>
-            <textarea
-              id="graph-interpretation"
-              value={session.graphInterpretation}
-              onChange={(event) => onInterpretationChange(event.target.value)}
-              placeholder="The deer population stayed near 30 at first. After..."
-              rows={4}
-            />
+            <label>
+              3. Stewardship evidence
+              <select
+                value={state.cer.stewardshipRound ?? ""}
+                onChange={(event) =>
+                  update({
+                    stewardshipRound: Number(event.target.value),
+                    driver: null,
+                  })
+                }
+              >
+                <option value="" disabled>
+                  Choose round 3–8
+                </option>
+                {state.outcomes
+                  .filter((round) => round.round >= 3)
+                  .map((round) => (
+                    <option key={round.round} value={round.round}>
+                      Round {round.round}: N {round.deerAfter}, K{" "}
+                      {round.carryingCapacity}
+                    </option>
+                  ))}
+              </select>
+            </label>
           </div>
 
-          <div className="cer-divider"><span>CER</span></div>
-
-          <div className="cer-section">
-            <label htmlFor="cer-claim">
-              <span>Claim</span>
-              <small>State what this habitat can support after the change.</small>
+          <fieldset className="cer-fieldset" disabled={!stewardshipOutcome}>
+            <legend>4. Complete the causal reasoning frame</legend>
+            {stewardshipOutcome ? (
+              <p className="cer-round-accounting">
+                Round {stewardshipOutcome.round} record:{" "}
+                {stewardshipOutcome.demographics.births} births,{" "}
+                {stewardshipOutcome.demographics.naturalDeaths +
+                  stewardshipOutcome.demographics.densityDeaths +
+                  stewardshipOutcome.demographics.eventDeaths}{" "}
+                deaths, {stewardshipOutcome.demographics.immigration}{" "}
+                immigrants, and {stewardshipOutcome.demographics.emigration}{" "}
+                emigrants.
+              </p>
+            ) : null}
+            <label className="select-label">
+              Important event or limiting resource
+              <select
+                value={state.cer.driver ?? ""}
+                onChange={(event) =>
+                  update({
+                    driver: event.target.value as ResourceKey | EventId,
+                  })
+                }
+              >
+                <option value="" disabled>
+                  Choose a driver
+                </option>
+                {driverChoices.map((choice) => (
+                  <option key={choice.value} value={choice.value}>
+                    {choice.label}
+                  </option>
+                ))}
+              </select>
             </label>
-            <textarea
-              id="cer-claim"
-              value={session.cer.claim}
-              onChange={(event) => onClaimChange(event.target.value)}
-              placeholder="After the event, this habitat can support about..."
-              rows={3}
-            />
-          </div>
-
-          <div className="cer-section cer-evidence-summary">
-            <span className="field-label">Evidence</span>
-            <small>Your two selected graph points will be saved as evidence.</small>
-            <div className="selected-evidence">
-              <EvidenceChip label="Before" point={pre} />
-              <EvidenceChip label="After" point={post} />
+            <span className="field-label">
+              Compared with your baseline point, K…
+            </span>
+            <div className="inline-choices">
+              {(
+                [
+                  "increased",
+                  "decreased",
+                  "stayed-similar",
+                ] as CapacityDirection[]
+              ).map((direction) => (
+                <Choice
+                  key={direction}
+                  name="capacity"
+                  checked={state.cer.capacityDirection === direction}
+                  label={direction.replace("-", " ")}
+                  onChange={() => update({ capacityDirection: direction })}
+                />
+              ))}
             </div>
+            <span className="field-label">
+              Select every process greater than zero in the round record
+            </span>
+            <div className="inline-choices">
+              {(
+                [
+                  "births",
+                  "deaths",
+                  "immigration",
+                  "emigration",
+                ] as DemographicProcess[]
+              ).map((process) => (
+                <label className="check-choice" key={process}>
+                  <input
+                    type="checkbox"
+                    checked={state.cer.processes.includes(process)}
+                    onChange={() => toggleProcess(process)}
+                  />
+                  {process}
+                </label>
+              ))}
+            </div>
+            <span className="field-label">The population response was…</span>
+            <div className="inline-choices">
+              {(["increase", "decrease", "remain-stable"] as const).map(
+                (direction) => (
+                  <Choice
+                    key={direction}
+                    name="population-direction"
+                    checked={state.cer.populationDirection === direction}
+                    label={direction.replace(
+                      "remain-stable",
+                      "change by no more than 1 deer",
+                    )}
+                    onChange={() => update({ populationDirection: direction })}
+                  />
+                ),
+              )}
+            </div>
+          </fieldset>
+
+          <label className="explanation-label" htmlFor="cer-explanation">
+            5. Explain the connection in your own words{" "}
+            <small>
+              20–400 characters. The app checks completion and structured
+              consistency, not the scientific quality of your prose.
+            </small>
+          </label>
+          <textarea
+            id="cer-explanation"
+            minLength={20}
+            maxLength={400}
+            rows={5}
+            value={state.cer.explanation}
+            onChange={(event) => update({ explanation: event.target.value })}
+            placeholder="When the limiting resource changed, carrying capacity…"
+          />
+          <div className="character-count">
+            {state.cer.explanation.trim().length}/400 characters
           </div>
-
-          <div className="cer-section">
-            <label htmlFor="cer-reasoning">
-              <span>Reasoning</span>
-              <small>Connect the limiting resource, capacity, and population change.</small>
-            </label>
-            <textarea
-              id="cer-reasoning"
-              value={session.cer.reasoning}
-              onChange={(event) => onReasoningChange(event.target.value)}
-              placeholder="Because carrying capacity is the largest population an environment can support..."
-              rows={5}
-            />
-          </div>
-
-          <details className="sentence-starters">
-            <summary>Need sentence starters?</summary>
-            <ul>
-              <li><strong>Claim:</strong> The changed habitat can support about ___ deer.</li>
-              <li><strong>Evidence:</strong> The graph shows ___ deer at round ___ and ___ at round ___.</li>
-              <li><strong>Reasoning:</strong> When ___ became limiting, carrying capacity ___, so net births, deaths, and movement caused the population to ___.</li>
-            </ul>
-          </details>
-
-          <div className="completion-checklist" aria-label="Mission report requirements">
-            <Requirement met={Boolean(pre && post)} label="Two graph points selected" />
-            <Requirement met={session.graphInterpretation.trim().length >= 10} label="Graph pattern explained" />
-            <Requirement met={session.cer.claim.trim().length >= 10} label="Claim completed" />
-            <Requirement met={session.cer.reasoning.trim().length >= 10} label="Reasoning completed" />
-          </div>
-
           <button
             type="submit"
-            className="primary-button primary-button--wide"
-            disabled={!complete}
+            className="primary-button primary-button--wide sticky-action"
+            disabled={!validation.complete}
           >
-            Finish mission report
-            <span aria-hidden="true">→</span>
+            View resilience profile
           </button>
-          <p className="micro-note">
-            The app checks completion only. It does not automatically grade your scientific ideas.
-          </p>
+          {!validation.complete ? (
+            <p className="micro-note">
+              Complete each numbered part to continue.
+            </p>
+          ) : (
+            <p className="micro-note">
+              Ready. Your selections will be checked for internal consistency.
+            </p>
+          )}
         </form>
       </section>
     </main>
-  )
+  );
 }
 
-interface EvidenceChipProps {
-  label: string
-  point: GraphEvidencePoint | null
-}
-
-function EvidenceChip({ label, point }: EvidenceChipProps) {
+function Choice({
+  name,
+  checked,
+  label,
+  onChange,
+}: {
+  name: string;
+  checked: boolean;
+  label: string;
+  onChange: () => void;
+}) {
   return (
-    <div className={point ? 'evidence-chip is-filled' : 'evidence-chip'}>
+    <label className="cer-choice">
+      <input type="radio" name={name} checked={checked} onChange={onChange} />
       <span>{label}</span>
-      <strong>{point ? `Round ${point.round}: ${point.deerPopulation} deer` : 'Choose a point'}</strong>
-    </div>
-  )
-}
-
-function Requirement({ met, label }: { met: boolean; label: string }) {
-  return (
-    <span className={met ? 'requirement is-met' : 'requirement'}>
-      <i aria-hidden="true">{met ? '✓' : '○'}</i>
-      {label}
-    </span>
-  )
+    </label>
+  );
 }

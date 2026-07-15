@@ -1,0 +1,61 @@
+# Habitat Balance Lab Project Context
+
+## Purpose and audience
+
+This project is a ninth-grade, iPad-first classroom mission about limiting
+resources, carrying capacity, population balance, density effects, and
+immigration/emigration. A normal run should fit 15–20 minutes and support a
+teacher-led comparison because a shared class code produces a shared event
+season.
+
+## Durable product decisions
+
+- The connected mission is briefing, two deterministic baselines, six seeded
+  stewardship rounds, guided mini-CER, resilience profile, and replay.
+- Students improve exactly one base resource by 5 each stewardship round, then
+  predict before seeing the event.
+- Every mission contains drought, severe storm, good growing season, disease,
+  immigration, and emigration exactly once in a code-dependent order.
+- Results describe four independent dimensions. There are no points, ranks,
+  leaderboards, or single deer-maximization score.
+- The unstructured sandbox was removed. Replay is the supported comparison path.
+
+## Science guardrails
+
+- K is the minimum effective food, water, or habitat-space capacity; ties are
+  co-limiting. It is a conditional estimate, not a universal fixed wall.
+- Stability means demographic gains and losses balance, not that no births or
+  deaths occur.
+- Resource events change K but do not instantly force N to equal K.
+- Drought and storms are density-independent causes; competition following
+  resource loss is density-dependent. Disease deaths scale with N/K.
+- Immigration and emigration are separate and change N rather than K.
+- Rounds are abstract habitat periods and coefficients are labeled as a
+  simplified classroom model.
+- No animal-suffering or punitive-collapse animation is used. Free-response
+  prose is not automatically graded as scientifically correct.
+
+## Architecture, privacy, and accessibility
+
+- Keep React, TypeScript, and the pure deterministic model. Three.js is lazy,
+  optional, procedural, and never authoritative.
+- Store only versioned anonymous mission/result state on-device. Never add name,
+  email, period, login, analytics, device ID, or transmission without a newly
+  approved privacy design.
+- Maintain 48 px touch targets, 16 px body text, visible focus, semantic
+  fieldsets, text-plus-color states, reduced motion, live outcome announcements,
+  an exact graph-value table, and a complete non-WebGL path.
+
+## Rejected approaches
+
+- Phaser or a full stack migration: unnecessary for this evidence-centered 2D
+  interface and optional habitat visualization.
+- Apps Script/Sheets, accounts, multiplayer, or analytics: add classroom risk
+  without supporting the current learning goal.
+- Predators or a free-edit sandbox: broaden the causal model and weaken the
+  focused mission.
+- A large animated deer glTF: exceeded the classroom payload budget; procedural
+  markers provide sufficient approximate visual feedback.
+
+Reconsider these decisions only after classroom pilot evidence shows a concrete
+learning, access, or reliability need and Keyur approves the expanded scope.
