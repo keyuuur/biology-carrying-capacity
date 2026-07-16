@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { createMissionState } from "./missionState";
+import { createMissionState, missionReducer } from "./missionState";
 import {
   clearMission,
   loadCompletedResult,
@@ -7,6 +7,7 @@ import {
   MISSION_STORAGE_KEY,
   RESULT_STORAGE_KEY,
   saveMission,
+  shouldPersistMission,
 } from "./missionRepository";
 
 const store = new Map<string, string>();
@@ -38,6 +39,24 @@ describe("mission repository", () => {
     store.set(MISSION_STORAGE_KEY, "value");
     clearMission();
     expect(store.has(MISSION_STORAGE_KEY)).toBe(false);
+  });
+
+  it("does not persist a pristine briefing after explicit cleanup", () => {
+    expect(shouldPersistMission(createMissionState())).toBe(false);
+  });
+
+  it("persists briefing choices and same-season replay codes", () => {
+    const initial = createMissionState();
+    const withPrediction = missionReducer(initial, {
+      type: "set-baseline-prediction",
+      value: "remain-stable",
+    });
+    const sameSeasonBriefing = createMissionState({
+      classCodeInput: "K9LAB",
+    });
+
+    expect(shouldPersistMission(withPrediction)).toBe(true);
+    expect(shouldPersistMission(sameSeasonBriefing)).toBe(true);
   });
 
   it("rejects storage versions without an explicit migration", () => {

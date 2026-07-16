@@ -3,6 +3,13 @@ import * as THREE from "three";
 export type ResourceLevel = "low" | "medium" | "high";
 export type HabitatActivity = "idle" | "walk" | "eat";
 export type HabitatAssetStatus = "loading" | "ready" | "fallback";
+export type HabitatQualityMode = "standard" | "low";
+
+export type HabitatDiagnostics = {
+  fps: number | null;
+  quality: HabitatQualityMode;
+  animation: "running" | "paused";
+};
 
 export type HabitatSceneState = {
   population: number;
@@ -15,12 +22,15 @@ export type HabitatSceneState = {
 export type HabitatSceneOptions = HabitatSceneState & {
   canvas: HTMLCanvasElement;
   onAssetStatus?: (status: HabitatAssetStatus) => void;
+  onDiagnostics?: (diagnostics: HabitatDiagnostics) => void;
 };
 
 export type HabitatSceneController = {
   update: (state: Partial<HabitatSceneState>) => void;
   resize: (width: number, height: number) => void;
   setActive: (active: boolean) => void;
+  forceLowQualityForQa: () => void;
+  loseContextForQa: () => boolean;
   dispose: () => void;
 };
 
@@ -256,7 +266,7 @@ function disposeObject(root: THREE.Object3D) {
 export function createHabitatScene(
   options: HabitatSceneOptions,
 ): HabitatSceneController {
-  const { canvas, onAssetStatus } = options;
+  const { canvas, onAssetStatus, onDiagnostics } = options;
   let state: HabitatSceneState = {
     population: sanitizePopulation(options.population),
     foodLevel: options.foodLevel,
@@ -272,7 +282,18 @@ export function createHabitatScene(
   let previousTime = 0;
   let lowFpsElapsed = 0;
   let lowQuality = false;
+  let diagnosticWindowStart = 0;
+  let diagnosticFrames = 0;
+  let measuredFps: number | null = null;
   const deerMarkers: DeerMarker[] = [];
+
+  const reportDiagnostics = () => {
+    onDiagnostics?.({
+      fps: measuredFps,
+      quality: lowQuality ? "low" : "standard",
+      animation: active && !reducedMotion ? "running" : "paused",
+    });
+  };
 
   onAssetStatus?.("loading");
 
@@ -364,6 +385,8 @@ export function createHabitatScene(
     if (animationFrame) window.cancelAnimationFrame(animationFrame);
     animationFrame = 0;
     previousTime = 0;
+    diagnosticWindowStart = 0;
+    diagnosticFrames = 0;
   };
 
   const applyLowQualityMode = () => {
@@ -372,6 +395,7 @@ export function createHabitatScene(
     renderer.setPixelRatio(1);
     renderer.shadowMap.enabled = false;
     sun.castShadow = false;
+    reportDiagnostics();
   };
 
   const animate = (time: number) => {
@@ -383,6 +407,16 @@ export function createHabitatScene(
       ? Math.min((time - previousTime) / 1000, 0.1)
       : 0;
     previousTime = time;
+
+    diagnosticWindowStart ||= time;
+    diagnosticFrames += 1;
+    const diagnosticSeconds = (time - diagnosticWindowStart) / 1000;
+    if (diagnosticSeconds >= 1) {
+      measuredFps = Math.round(diagnosticFrames / diagnosticSeconds);
+      diagnosticWindowStart = time;
+      diagnosticFrames = 0;
+      reportDiagnostics();
+    }
 
     if (delta > 0) {
       lowFpsElapsed =
@@ -425,6 +459,7 @@ export function createHabitatScene(
     } else {
       startLoop();
     }
+    reportDiagnostics();
   };
   motionQuery?.addEventListener?.("change", handleMotionChange);
 
@@ -433,6 +468,7 @@ export function createHabitatScene(
   render();
   startLoop();
   onAssetStatus?.("ready");
+  reportDiagnostics();
 
   return {
     update(nextState) {
@@ -470,6 +506,23 @@ export function createHabitatScene(
       } else {
         stopLoop();
       }
+      reportDiagnostics();
+    },
+
+    forceLowQualityForQa() {
+      if (disposed) return;
+      applyLowQualityMode();
+      render();
+    },
+
+    loseContextForQa() {
+      if (disposed) return false;
+      const extension = renderer
+        .getContext()
+        .getExtension("WEBGL_lose_context");
+      if (!extension) return false;
+      extension.loseContext();
+      return true;
     },
 
     dispose() {

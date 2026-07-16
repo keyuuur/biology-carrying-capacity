@@ -28,6 +28,12 @@ npm run lint
 npm run build
 ```
 
+For a teacher/device performance check, append `?qa=habitat` to the local URL.
+This opt-in panel reports approximate FPS and quality mode and can deliberately
+test the simple-habitat fallback. It is absent from the normal student URL and
+does not alter the simulation. Follow `docs/CLASSROOM_PILOT_PROTOCOL.md` rather
+than treating desktop results as real-iPad evidence.
+
 ## Simplified classroom model
 
 - Initial base capacities are food 30, water 40, and habitat space 40.

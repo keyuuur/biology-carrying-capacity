@@ -47,6 +47,10 @@ approved privacy and data-flow change.
 - Maximum visible deer markers: 10
 - Sustained performance below 30 FPS activates low-quality rendering
 
+The opt-in `?qa=habitat` device-check mode exposes measured FPS, current quality
+mode, a forced low-quality check, and a WebGL context-loss check. It is not shown
+at the normal student URL and cannot change the numerical mission.
+
 The previous 3.29 MB glTF deer model was replaced by procedural geometry. Do not
 reintroduce a large animal asset without measuring transfer, decode, memory, and
 target-iPad performance.

@@ -72,6 +72,18 @@ export function saveMission(state: MissionState): string | null {
   }
 }
 
+export function shouldPersistMission(state: MissionState): boolean {
+  const isPristineBriefing =
+    state.phase === "briefing" &&
+    state.classCodeInput === "" &&
+    state.seed === null &&
+    state.eventOrder.length === 0 &&
+    state.ecosystem.round === 0 &&
+    state.outcomes.length === 0 &&
+    state.baselinePrediction === null;
+  return !isPristineBriefing;
+}
+
 export function clearMission() {
   localStorage.removeItem(MISSION_STORAGE_KEY);
 }

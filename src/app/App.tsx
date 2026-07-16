@@ -17,6 +17,7 @@ import {
   loadMission,
   saveCompletedResult,
   saveMission,
+  shouldPersistMission,
 } from "./missionRepository";
 import { createMissionState, missionReducer } from "./missionState";
 import "./game.css";
@@ -41,6 +42,10 @@ export function App() {
 
   useEffect(() => {
     if (resumePending) return;
+    if (!shouldPersistMission(state)) {
+      clearMission();
+      return;
+    }
     setStorageNotice(saveMission(state));
     if (state.phase === "results") {
       const validation = validateMiniCer(state.cer, state.outcomes);

@@ -3,6 +3,7 @@ import {
   createHabitatScene,
   type HabitatActivity,
   type HabitatAssetStatus,
+  type HabitatDiagnostics,
   type HabitatSceneController,
   type ResourceLevel,
 } from "../game/habitatScene";
@@ -65,6 +66,35 @@ const markerNoteStyle = {
   pointerEvents: "none",
 } as const;
 
+const qaPanelStyle = {
+  position: "absolute",
+  top: "12px",
+  right: "12px",
+  zIndex: 4,
+  display: "grid",
+  width: "min(88%, 250px)",
+  gap: "8px",
+  padding: "12px",
+  border: "2px solid #183329",
+  borderRadius: "12px",
+  color: "#183329",
+  background: "rgba(249, 252, 244, 0.97)",
+  boxShadow: "0 3px 16px rgba(30, 62, 49, 0.22)",
+  fontSize: "0.875rem",
+  lineHeight: 1.35,
+} as const;
+
+const qaButtonStyle = {
+  minHeight: "48px",
+  padding: "8px 12px",
+  border: "2px solid #183329",
+  borderRadius: "10px",
+  color: "#183329",
+  background: "#ffffff",
+  font: "inherit",
+  fontWeight: 700,
+} as const;
+
 const rendererFallbackStyle = {
   display: "grid",
   minHeight: "300px",
@@ -122,6 +152,15 @@ export function HabitatCanvas({
   const statusCallbackRef = useRef(onAssetStatus);
   const [assetStatus, setAssetStatus] = useState<HabitatAssetStatus>("loading");
   const [rendererFailed, setRendererFailed] = useState(false);
+  const [diagnostics, setDiagnostics] = useState<HabitatDiagnostics>({
+    fps: null,
+    quality: "standard",
+    animation: "running",
+  });
+  const [qaNotice, setQaNotice] = useState("");
+  const qaMode =
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("qa") === "habitat";
 
   useEffect(() => {
     statusCallbackRef.current = onAssetStatus;
@@ -163,6 +202,11 @@ export function HabitatCanvas({
         spaceLevel,
         activity,
         onAssetStatus: reportStatus,
+        onDiagnostics: qaMode
+          ? (nextDiagnostics) => {
+              if (active) setDiagnostics(nextDiagnostics);
+            }
+          : undefined,
       });
       controllerRef.current = controller;
 
@@ -257,7 +301,7 @@ export function HabitatCanvas({
   }, [population, foodLevel, waterLevel, spaceLevel, activity]);
 
   const fallbackMessage = rendererFailed
-    ? "This device could not start the optional 3D view. This habitat board shows the same population and resource conditions."
+    ? "The optional 3D view is unavailable right now. This habitat board shows the same population and resource conditions."
     : "The habitat is using lightweight deer markers. Population numbers remain accurate.";
   const displayedPopulation = Number.isFinite(population)
     ? Math.max(0, population)
@@ -327,6 +371,49 @@ export function HabitatCanvas({
         <div style={markerNoteStyle}>
           Up to 10 markers represent the herd. The graph and values are exact.
         </div>
+      ) : null}
+
+      {qaMode ? (
+        <aside style={qaPanelStyle} aria-label="Habitat QA diagnostics">
+          <strong>Habitat QA</strong>
+          <span data-testid="habitat-qa-fps">
+            FPS: {rendererFailed ? "not applicable" : diagnostics.fps ?? "measuring"}
+          </span>
+          <span data-testid="habitat-qa-quality">
+            Quality: {diagnostics.quality}
+          </span>
+          <span>
+            Animation: {rendererFailed ? "paused" : diagnostics.animation}
+          </span>
+          <button
+            type="button"
+            style={qaButtonStyle}
+            disabled={rendererFailed}
+            onClick={() => {
+              controllerRef.current?.forceLowQualityForQa();
+              setQaNotice("Low-quality rendering requested.");
+            }}
+          >
+            Test low quality
+          </button>
+          <button
+            type="button"
+            style={qaButtonStyle}
+            disabled={rendererFailed}
+            onClick={() => {
+              const started =
+                controllerRef.current?.loseContextForQa() ?? false;
+              setQaNotice(
+                started
+                  ? "WebGL loss requested; the simple habitat should replace the canvas."
+                  : "This browser did not expose the WebGL context-loss test.",
+              );
+            }}
+          >
+            Test WebGL fallback
+          </button>
+          {qaNotice ? <span aria-live="polite">{qaNotice}</span> : null}
+        </aside>
       ) : null}
     </div>
   );

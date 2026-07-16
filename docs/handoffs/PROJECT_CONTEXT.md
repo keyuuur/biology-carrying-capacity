@@ -39,6 +39,9 @@ season.
 
 - Keep React, TypeScript, and the pure deterministic model. Three.js is lazy,
   optional, procedural, and never authoritative.
+- Keep physical-device diagnostics opt-in through `?qa=habitat`. The panel may
+  observe FPS/quality and deliberately test visual fallback, but it must stay
+  absent from the normal student URL and must never affect simulation outcomes.
 - Store only versioned anonymous mission/result state on-device. Never add name,
   email, period, login, analytics, device ID, or transmission without a newly
   approved privacy design.
