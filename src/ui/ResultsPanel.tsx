@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { buildGraphPoints } from "../app/graphData";
 import type { MissionState } from "../app/missionState";
 import { CLAIM_LABELS, validateMiniCer } from "../learning/miniCer";
@@ -9,6 +9,10 @@ import {
   type AnonymousResult,
 } from "../learning/resultSchema";
 import { HABITAT_EVENTS, STEWARDSHIP_ACTIONS } from "../simulation/catalogs";
+import {
+  calculateActionImpact,
+  classifyPopulationChange,
+} from "../simulation/carryingCapacityModel";
 import { PopulationGraph } from "./PopulationGraph";
 
 const STATUS_LABELS = {
@@ -36,7 +40,9 @@ export function ResultsPanel({
   onClear: () => void;
 }) {
   const [copyStatus, setCopyStatus] = useState("");
+  const [showManualReport, setShowManualReport] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const reportRef = useRef<HTMLTextAreaElement>(null);
   const validation = validateMiniCer(state.cer, state.outcomes);
   const resilience = calculateResilience(
     state.outcomes,
@@ -44,17 +50,28 @@ export function ResultsPanel({
     validation,
   );
   const result = createAnonymousResult(state, resilience);
+  const reportText = formatAnonymousReport(result);
   const final = state.outcomes.at(-1);
 
   const copyReport = async () => {
     try {
-      await navigator.clipboard.writeText(formatAnonymousReport(result));
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
+      await navigator.clipboard.writeText(reportText);
       setCopyStatus("Anonymous report copied.");
+      setShowManualReport(false);
     } catch {
       setCopyStatus(
-        "Copy was blocked by this browser. Select the report from the timeline below instead.",
+        "Copy was blocked by this browser. Use the exact report text shown below.",
       );
+      setShowManualReport(true);
     }
+  };
+
+  const selectReportText = () => {
+    reportRef.current?.focus();
+    reportRef.current?.select();
+    reportRef.current?.setSelectionRange(0, reportText.length);
+    setCopyStatus("Report text selected. Use your device's Copy command.");
   };
 
   return (
@@ -116,8 +133,8 @@ export function ResultsPanel({
             <div>
               <dt>Evidence</dt>
               <dd>
-                Rounds {state.cer.baselineRound} and{" "}
-                {state.cer.stewardshipRound}
+                {formatEvidence(state, state.cer.baselineRound)} and{" "}
+                {formatEvidence(state, state.cer.stewardshipRound)}
               </dd>
             </div>
             <div>
@@ -131,6 +148,10 @@ export function ResultsPanel({
             <div>
               <dt>Processes</dt>
               <dd>{state.cer.processes.join(", ")}</dd>
+            </div>
+            <div>
+              <dt>Population response</dt>
+              <dd>{state.cer.populationDirection?.replaceAll("-", " ")}</dd>
             </div>
           </dl>
           <p className="micro-note">
@@ -151,7 +172,10 @@ export function ResultsPanel({
               <tr>
                 <th>Round</th>
                 <th>Action</th>
+                <th>Prediction / actual</th>
                 <th>Event</th>
+                <th>Effective resources</th>
+                <th>Action effect on K</th>
                 <th>K</th>
                 <th>Births</th>
                 <th>Deaths</th>
@@ -170,10 +194,21 @@ export function ResultsPanel({
                       : "Baseline"}
                   </td>
                   <td>
+                    {round.decision
+                      ? `${round.decision.prediction.replaceAll("-", " ")} / ${classifyPopulationChange(round.deerBefore, round.deerAfter).replaceAll("-", " ")}`
+                      : "No prediction / remain stable"}
+                  </td>
+                  <td>
                     {round.eventId
                       ? HABITAT_EVENTS[round.eventId].title
                       : "None"}
                   </td>
+                  <td>
+                    F {round.effectiveResources.food} · W{" "}
+                    {round.effectiveResources.water} · S{" "}
+                    {round.effectiveResources.space}
+                  </td>
+                  <td>{formatActionKImpact(round)}</td>
                   <td>{round.carryingCapacity}</td>
                   <td>{round.demographics.births}</td>
                   <td>
@@ -222,6 +257,30 @@ export function ResultsPanel({
           {copyStatus}
         </p>
       ) : null}
+      {showManualReport ? (
+        <section className="manual-report panel" aria-labelledby="manual-report-title">
+          <h2 id="manual-report-title">Anonymous report text</h2>
+          <p>
+            The browser could not copy automatically. This is the exact same
+            anonymous report. On a shared device, clear the clipboard after
+            sending or saving it.
+          </p>
+          <textarea
+            ref={reportRef}
+            readOnly
+            rows={14}
+            value={reportText}
+            aria-label="Exact anonymous report text"
+          />
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={selectReportText}
+          >
+            Select report text
+          </button>
+        </section>
+      ) : null}
       <div className="clear-result">
         {!confirmClear ? (
           <button type="button" onClick={() => setConfirmClear(true)}>
@@ -252,6 +311,8 @@ function ComparisonPanel({
 }) {
   const previousFinal = previous.rounds.at(-1);
   const currentFinal = current.rounds.at(-1);
+  const previousStewardship = previous.rounds.filter((round) => round.round >= 3);
+  const currentStewardship = current.rounds.filter((round) => round.round >= 3);
   const changedActions = current.rounds
     .filter((round) => round.round >= 3)
     .filter((round, index) => {
@@ -293,6 +354,82 @@ function ComparisonPanel({
           <strong>{OVERALL_LABELS[current.resilience.overall]}</strong>
         </span>
       </div>
+      <div className="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Round</th>
+              <th>Previous / current action</th>
+              <th>Previous / current prediction</th>
+              <th>Actual direction</th>
+              <th>Action effect on K</th>
+              <th>Previous / current K</th>
+              <th>Previous / current N</th>
+            </tr>
+          </thead>
+          <tbody>
+            {currentStewardship.map((round, index) => {
+              const prior = previousStewardship[index];
+              return (
+                <tr key={round.round}>
+                  <td>{round.round}</td>
+                  <td>
+                    {formatAction(prior)} / {formatAction(round)}
+                  </td>
+                  <td>
+                    {prior?.decision?.prediction.replaceAll("-", " ") ?? "—"} /{" "}
+                    {round.decision?.prediction.replaceAll("-", " ") ?? "—"}
+                  </td>
+                  <td>
+                    {prior
+                      ? classifyPopulationChange(
+                          prior.deerBefore,
+                          prior.deerAfter,
+                        ).replaceAll("-", " ")
+                      : "—"}{" "}
+                    /{" "}
+                    {classifyPopulationChange(
+                      round.deerBefore,
+                      round.deerAfter,
+                    ).replaceAll("-", " ")}
+                  </td>
+                  <td>
+                    {prior ? formatActionKImpact(prior) : "—"} /{" "}
+                    {formatActionKImpact(round)}
+                  </td>
+                  <td>
+                    {prior?.carryingCapacity ?? "—"} / {round.carryingCapacity}
+                  </td>
+                  <td>
+                    {prior?.deerAfter ?? "—"} / {round.deerAfter}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
+}
+
+function formatEvidence(state: MissionState, roundNumber: number | null) {
+  if (roundNumber === 0) return "Round 0: N 30, K 30";
+  const round = state.outcomes.find((item) => item.round === roundNumber);
+  return round
+    ? `Round ${round.round}: N ${round.deerAfter}, K ${round.carryingCapacity}`
+    : "Evidence not selected";
+}
+
+function formatAction(round: AnonymousResult["rounds"][number] | undefined) {
+  return round?.decision
+    ? STEWARDSHIP_ACTIONS[round.decision.actionId].title
+    : "—";
+}
+
+function formatActionKImpact(round: AnonymousResult["rounds"][number]) {
+  const impact = calculateActionImpact(round);
+  return impact
+    ? `${impact.carryingCapacityWithoutAction} → ${impact.carryingCapacityWithAction} (${impact.carryingCapacityDelta >= 0 ? "+" : ""}${impact.carryingCapacityDelta})`
+    : "None";
 }

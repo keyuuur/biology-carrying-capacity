@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  calculateActionImpact,
   calculateCapacity,
   calculateDemographics,
   classifyPopulationChange,
@@ -148,5 +149,56 @@ describe("stewardship population model", () => {
     expect(stormWithSpace.carryingCapacity).toBeGreaterThan(
       stormWithoutSpace.carryingCapacity,
     );
+  });
+
+  it("derives the action's counterfactual K impact under the same event", () => {
+    const state = { ...createEcosystemState(), round: 2 };
+    const outcome = resolveRound(
+      state,
+      {
+        round: 3,
+        actionId: "protect-water",
+        prediction: "decrease",
+      },
+      "drought",
+    );
+
+    expect(calculateActionImpact(outcome)).toEqual({
+      resource: "water",
+      startingCarryingCapacity: 30,
+      startingLimitingFactors: ["food"],
+      baseResourceBefore: 40,
+      baseResourceAfter: 45,
+      carryingCapacityWithoutAction: 25,
+      carryingCapacityWithAction: 30,
+      carryingCapacityDelta: 5,
+      limitingFactorsWithoutAction: ["water"],
+      limitingFactorsWithAction: ["food", "water"],
+    });
+  });
+
+  it("reports zero K impact when another resource remains limiting", () => {
+    const state = { ...createEcosystemState(), round: 2 };
+    const outcome = resolveRound(
+      state,
+      {
+        round: 3,
+        actionId: "protect-water",
+        prediction: "remain-stable",
+      },
+      "immigration",
+    );
+
+    expect(calculateActionImpact(outcome)).toMatchObject({
+      resource: "water",
+      carryingCapacityWithoutAction: 30,
+      carryingCapacityWithAction: 30,
+      carryingCapacityDelta: 0,
+      limitingFactorsWithoutAction: ["food"],
+      limitingFactorsWithAction: ["food"],
+    });
+    expect(
+      calculateActionImpact(resolveRound(createEcosystemState(), null, null)),
+    ).toBeNull();
   });
 });

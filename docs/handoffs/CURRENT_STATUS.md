@@ -5,17 +5,22 @@ Last updated: 2026-07-16
 ## Current posture
 
 - Branch: `codex/habitat-stewardship-overhaul`
-- Recovery checkpoint: `0a81015 chore: preserve verified habitat lab baseline`
-- Implementation gate: local overhaul complete, browser-verified, and physical
-  pilot protocol ready
+- Pre-sprint checkpoint: `c3b8819 feat: add habitat pilot diagnostics and cleanup`
+- Implementation gate: pre-UI functionality hardening implemented and locally
+  verified; physical iPad pilot remains the next gate before visual polish
 - External state: no push, public preview, publishing, or deployment performed
 
 ## Directly verified
 
-- Current automated suite: 35 tests in 7 files passed.
+- Current unit suite: 64 tests in 8 files passed.
+- Committed Playwright coverage includes a complete golden mission, both
+  persisted refresh checkpoints, missing `randomUUID`, blocked storage,
+  clipboard success and rejection, malformed-save recovery, both cleanup
+  routes, same-season replay comparison, portrait/landscape, hidden QA
+  controls, forced fallback, and a basic accessibility smoke check.
 - Lint and production build passed.
-- Enforced build budgets passed: initial JavaScript 73,609/153,600 bytes
-  gzip; lazy habitat JavaScript 134,748/184,320 bytes gzip; total lazy
+- Enforced build budgets passed: initial JavaScript 77,942/153,600 bytes
+  gzip; lazy habitat JavaScript 134,749/184,320 bytes gzip; total lazy
   habitat payload 534,907/1,048,576 bytes.
 - `DEER2`, `HAB42`, and `K9LAB` completed all eight rounds, the mini-CER,
   results, report-copy path, and anonymous-state assertions in a real Chromium
@@ -54,6 +59,10 @@ Last updated: 2026-07-16
 - Eight-round choose/commit/reveal/resolve workflow with N/K graph, exact values,
   causal outcomes, anonymous persistence, corruption handling, resume, report
   copy, clear, replay, and same-season comparison.
+- Persisted baseline review, counterfactual causal ledger, semantic save
+  validation, storage and run-ID fallbacks, reducer-level max-resource guards,
+  structured CER feedback/recheck, expanded anonymous reports, manual clipboard
+  selection, and per-round replay comparison.
 - Procedural optional habitat capped at ten markers with hidden/offscreen pause,
   reduced-motion behavior, performance downgrade, and informative fallback.
 - Landscape, portrait, and below-800 px evidence-tab layouts with 48 px controls,

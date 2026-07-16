@@ -3,6 +3,7 @@ import { buildGraphPoints } from "../app/graphData";
 import type { MissionAction, MissionState } from "../app/missionState";
 import {
   CLAIM_LABELS,
+  getCausalDrivers,
   getAvailableClaims,
   validateMiniCer,
   type CapacityDirection,
@@ -32,6 +33,7 @@ export function CerPanel({
   );
   const update = (change: Partial<MiniCerDraft>) =>
     dispatch({ type: "set-cer", value: { ...state.cer, ...change } });
+  const showFeedback = state.cerCheckAttempts > 0 && !validation.consistent;
   const toggleProcess = (process: DemographicProcess) => {
     const processes = state.cer.processes.includes(process)
       ? state.cer.processes.filter((item) => item !== process)
@@ -39,20 +41,17 @@ export function CerPanel({
     update({ processes });
   };
   const driverChoices: Array<{ value: ResourceKey | EventId; label: string }> =
-    stewardshipOutcome
+    stewardshipOutcome && state.cer.claimId
       ? [
-          ...stewardshipOutcome.limitingFactors.map((resource) => ({
-            value: resource,
-            label: `${RESOURCE_LABELS[resource]} was limiting`,
-          })),
-          ...(stewardshipOutcome.eventId
-            ? [
-                {
-                  value: stewardshipOutcome.eventId,
-                  label: `${HABITAT_EVENTS[stewardshipOutcome.eventId].title} event`,
-                },
-              ]
-            : []),
+          ...getCausalDrivers(stewardshipOutcome, state.cer.claimId).map(
+            (driver) => ({
+              value: driver,
+              label:
+                driver in RESOURCE_LABELS
+                  ? `${RESOURCE_LABELS[driver as ResourceKey]} set carrying capacity`
+                  : `${HABITAT_EVENTS[driver as EventId].title} changed this round`,
+            }),
+          ),
         ]
       : [];
 
@@ -80,7 +79,13 @@ export function CerPanel({
           className="cer-form"
           onSubmit={(event) => {
             event.preventDefault();
-            dispatch({ type: "complete-mission" });
+            if (state.cerCheckAttempts > 0 && validation.consistent) {
+              dispatch({ type: "complete-mission" });
+            } else if (state.cerCheckAttempts >= 2) {
+              dispatch({ type: "complete-mission" });
+            } else {
+              dispatch({ type: "check-cer-evidence" });
+            }
           }}
         >
           <fieldset className="cer-fieldset">
@@ -91,9 +96,12 @@ export function CerPanel({
                 name="claim"
                 checked={state.cer.claimId === claim}
                 label={CLAIM_LABELS[claim]}
-                onChange={() => update({ claimId: claim })}
+                onChange={() => update({ claimId: claim, driver: null })}
               />
             ))}
+            {showFeedback && validation.feedback?.claim ? (
+              <FieldFeedback message={validation.feedback.claim} />
+            ) : null}
           </fieldset>
 
           <div className="cer-evidence-grid">
@@ -181,6 +189,9 @@ export function CerPanel({
                 ))}
               </select>
             </label>
+            {showFeedback && validation.feedback?.driver ? (
+              <FieldFeedback message={validation.feedback.driver} />
+            ) : null}
             <span className="field-label">
               Compared with your baseline point, K…
             </span>
@@ -201,6 +212,9 @@ export function CerPanel({
                 />
               ))}
             </div>
+            {showFeedback && validation.feedback?.capacityDirection ? (
+              <FieldFeedback message={validation.feedback.capacityDirection} />
+            ) : null}
             <span className="field-label">
               Select every process greater than zero in the round record
             </span>
@@ -223,6 +237,9 @@ export function CerPanel({
                 </label>
               ))}
             </div>
+            {showFeedback && validation.feedback?.processes ? (
+              <FieldFeedback message={validation.feedback.processes} />
+            ) : null}
             <span className="field-label">The population response was…</span>
             <div className="inline-choices">
               {(["increase", "decrease", "remain-stable"] as const).map(
@@ -240,6 +257,9 @@ export function CerPanel({
                 ),
               )}
             </div>
+            {showFeedback && validation.feedback?.populationDirection ? (
+              <FieldFeedback message={validation.feedback.populationDirection} />
+            ) : null}
           </fieldset>
 
           <label className="explanation-label" htmlFor="cer-explanation">
@@ -261,25 +281,68 @@ export function CerPanel({
           <div className="character-count">
             {state.cer.explanation.trim().length}/400 characters
           </div>
-          <button
-            type="submit"
-            className="primary-button primary-button--wide sticky-action"
-            disabled={!validation.complete}
-          >
-            View resilience profile
-          </button>
+          {state.cerCheckAttempts === 1 && !validation.consistent ? (
+            <div className="cer-check-actions">
+              <button
+                type="submit"
+                className="primary-button"
+                disabled={!validation.complete}
+              >
+                Check evidence again
+              </button>
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => dispatch({ type: "complete-mission" })}
+              >
+                Finish with current response
+              </button>
+            </div>
+          ) : (
+            <button
+              type="submit"
+              className="primary-button primary-button--wide sticky-action"
+              disabled={!validation.complete}
+            >
+              {state.cerCheckAttempts === 0
+                ? "Check evidence"
+                : validation.consistent
+                  ? "View resilience profile"
+                  : "Finish with current response"}
+            </button>
+          )}
           {!validation.complete ? (
             <p className="micro-note">
               Complete each numbered part to continue.
             </p>
-          ) : (
+          ) : state.cerCheckAttempts === 0 ? (
             <p className="micro-note">
-              Ready. Your selections will be checked for internal consistency.
+              Check your structured selections. Your prose is checked for
+              length only, never graded for scientific quality.
+            </p>
+          ) : validation.consistent ? (
+            <p className="cer-check-success" role="status">
+              Your claim, evidence, and structured causal record agree. You can
+              view your resilience profile.
+            </p>
+          ) : (
+            <p className="cer-check-guidance" role="status">
+              Review the highlighted evidence connections. You may revise and
+              check once more, or finish with your current response. The app
+              does not grade your written explanation.
             </p>
           )}
         </form>
       </section>
     </main>
+  );
+}
+
+function FieldFeedback({ message }: { message: string }) {
+  return (
+    <p className="cer-field-feedback" role="alert">
+      <strong>Check this connection:</strong> {message}
+    </p>
   );
 }
 

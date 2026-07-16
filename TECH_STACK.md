@@ -7,6 +7,7 @@
 - React DOM for the complete student workflow and accessibility semantics
 - Direct Three.js in a lazy optional chunk for derived habitat visuals
 - Vitest for domain, state, persistence, and result tests
+- Playwright for committed end-to-end Chromium regression coverage
 - Browser `localStorage` for anonymous on-device progress and the latest result
 
 No backend, account system, analytics, Google Sheets, Phaser, or deployment
@@ -30,6 +31,8 @@ without changing the numerical mission.
 
 - Simulation schema: `2.0.0`
 - Result schema: `2.0.0`
+- In-progress mission schema: `2.1.0`
+- Persistence envelope: version 2, with explicit migration from version 1
 - Seed algorithm: FNV-1a over `2.0.0|CLASSCODE`
 - PRNG: `mulberry32-v1`
 - In-progress key: `habitat-balance:mission:v2`
@@ -38,6 +41,10 @@ without changing the numerical mission.
 Persist only anonymous mission state. Never add student identity, email, class
 period, analytics identifiers, or device identifiers without a separately
 approved privacy and data-flow change.
+
+All storage access is non-throwing. The deterministic outcome chain is
+recomputed during restore, and run-ID fallbacks are isolated from the seeded
+event stream.
 
 ## Performance budgets
 
@@ -57,7 +64,8 @@ target-iPad performance.
 
 ## Verification contract
 
-Run tests, lint, and production build for source changes. UI changes additionally
+Run unit tests, the committed Playwright suite, lint, and production build for
+source changes. UI changes additionally
 require real-browser checks in iPad portrait and landscape, a WebGL-disabled or
 forced-fallback run, refresh/resume verification, keyboard/focus review, exact
 graph-value review, and screenshots in the ignored test-artifact folder.

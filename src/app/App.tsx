@@ -15,6 +15,7 @@ import {
   clearMission,
   loadCompletedResult,
   loadMission,
+  mergeStorageNotices,
   saveCompletedResult,
   saveMission,
   shouldPersistMission,
@@ -30,23 +31,37 @@ export function App() {
     boot.state ?? createMissionState(),
   );
   const [resumePending, setResumePending] = useState(Boolean(boot.state));
-  const [storageNotice, setStorageNotice] = useState(boot.notice);
+  const [storageNotice, setStorageNotice] = useState(() =>
+    mergeStorageNotices(boot.notice, bootResult.notice),
+  );
   const [assetStatus, setAssetStatus] = useState<HabitatAssetStatus>("loading");
   const [comparisonResult, setComparisonResult] =
     useState<AnonymousResult | null>(() => {
-      if (!boot.state || !bootResult || boot.state.runId === bootResult.runId)
+      if (
+        !boot.state ||
+        !bootResult.result ||
+        boot.state.runId === bootResult.result.runId
+      )
         return null;
-      return bootResult;
+      return bootResult.result;
     });
   const mainContentRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (resumePending) return;
     if (!shouldPersistMission(state)) {
-      clearMission();
+      const notice = clearMission();
+      if (notice) {
+        setStorageNotice((current) => mergeStorageNotices(current, notice));
+      }
       return;
     }
-    setStorageNotice(saveMission(state));
+    const missionNotice = saveMission(state);
+    if (missionNotice) {
+      setStorageNotice((current) =>
+        mergeStorageNotices(current, missionNotice),
+      );
+    }
     if (state.phase === "results") {
       const validation = validateMiniCer(state.cer, state.outcomes);
       const resilience = calculateResilience(
@@ -54,9 +69,14 @@ export function App() {
         state.ecosystem,
         validation,
       );
-      setStorageNotice(
-        saveCompletedResult(createAnonymousResult(state, resilience)),
+      const resultNotice = saveCompletedResult(
+        createAnonymousResult(state, resilience),
       );
+      if (resultNotice) {
+        setStorageNotice((current) =>
+          mergeStorageNotices(current, resultNotice),
+        );
+      }
     }
   }, [resumePending, state]);
 
@@ -67,18 +87,23 @@ export function App() {
   }, [state.phase, state.ecosystem.round, state.stewardshipStep]);
 
   const startOver = () => {
-    clearMission();
-    clearCompletedResult();
+    const notice = mergeStorageNotices(clearMission(), clearCompletedResult());
     dispatch({ type: "restart-new-code" });
     setResumePending(false);
-    setStorageNotice(null);
+    if (notice) {
+      setStorageNotice((current) => mergeStorageNotices(current, notice));
+    }
   };
 
   const clearResult = () => {
-    clearMission();
-    clearCompletedResult();
+    const notice = mergeStorageNotices(clearMission(), clearCompletedResult());
     dispatch({ type: "restart-new-code" });
-    setStorageNotice("Saved mission and result cleared from this device.");
+    setStorageNotice((current) =>
+      mergeStorageNotices(
+        current,
+        notice ?? "Saved mission and result cleared from this device.",
+      ),
+    );
     setComparisonResult(null);
   };
 

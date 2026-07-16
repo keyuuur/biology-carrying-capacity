@@ -9,7 +9,9 @@ carrying capacity, births, deaths, and migration across one shared class season.
 `Briefing → 2 baseline rounds → 6 stewardship rounds → mini-CER → resilience profile → replay`
 
 Students enter a 4–6-character class code, predict a stable 30-deer baseline,
-then complete two deterministic rounds. In rounds 3–8 they inspect N and K,
+then complete two deterministic rounds with a persisted review after each one.
+K, resource values, and the limiting factor remain concealed until round 1 is
+resolved. In rounds 3–8 they inspect N and K,
 choose one permanent resource improvement, predict the population response,
 commit both choices, reveal a seeded event, and review the causal accounting.
 Every valid class code includes all six events exactly once in a stable order.
@@ -18,12 +20,18 @@ The results screen shows N and K, a round timeline, a guided mini-CER, and four
 independent resilience dimensions. It does not award points, ranks, or a
 “maximize deer” score.
 
+The mini-CER includes a non-punitive structured evidence check. Students may
+revise once or finish with their current response; the prose is never graded by
+the app. Reports include the selected evidence and full round accounting, with a
+manual select-text fallback when clipboard access is unavailable.
+
 ## Run and verify locally
 
 ```text
 npm install
 npm run dev
 npm run test
+npm run test:e2e
 npm run lint
 npm run build
 ```
@@ -61,6 +69,9 @@ stream.
 Progress and the most recent result stay in versioned `localStorage`. The app
 stores no name, email, class period, analytics ID, login, or device identifier,
 and sends no result to a server. A random run ID exists only on the device.
+Blocked storage leaves the mission playable in memory and shows a persistent
+refresh-recovery warning. Saved missions are recomputed before they are trusted,
+and cleanup targets only this app's two keys.
 
 ## Project boundaries
 

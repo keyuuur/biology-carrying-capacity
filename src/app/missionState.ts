@@ -17,6 +17,7 @@ import {
   validateMiniCer,
   type MiniCerDraft,
 } from "../learning/miniCer";
+import { STEWARDSHIP_ACTIONS } from "../simulation/catalogs";
 
 export type MissionPhase =
   | "briefing"
@@ -25,6 +26,7 @@ export type MissionPhase =
   | "mini-cer"
   | "results";
 export type StewardshipStep = "choose" | "committed" | "revealed" | "resolved";
+export type BaselineStep = "ready" | "review";
 
 export interface DecisionDraft {
   actionId: StewardshipActionId | null;
@@ -32,7 +34,7 @@ export interface DecisionDraft {
 }
 
 export interface MissionState {
-  schemaVersion: "2.0.0";
+  schemaVersion: "2.1.0";
   simulationVersion: "2.0.0";
   runId: string;
   startedAt: string;
@@ -44,11 +46,13 @@ export interface MissionState {
   ecosystem: EcosystemState;
   outcomes: RoundOutcome[];
   baselinePrediction: PopulationPrediction | null;
+  baselineStep: BaselineStep;
   decisionDraft: DecisionDraft;
   committedDecision: StewardshipDecision | null;
   stewardshipStep: StewardshipStep;
   revealedEvent: EventId | null;
   cer: MiniCerDraft;
+  cerCheckAttempts: 0 | 1 | 2;
 }
 
 export type MissionAction =
@@ -56,6 +60,7 @@ export type MissionAction =
   | { type: "set-baseline-prediction"; value: PopulationPrediction }
   | { type: "start-mission" }
   | { type: "run-baseline-round" }
+  | { type: "continue-baseline" }
   | { type: "choose-action"; value: StewardshipActionId }
   | { type: "set-stewardship-prediction"; value: PopulationPrediction }
   | { type: "commit-decision" }
@@ -63,12 +68,41 @@ export type MissionAction =
   | { type: "resolve-stewardship-round" }
   | { type: "continue-stewardship" }
   | { type: "set-cer"; value: MiniCerDraft }
+  | { type: "check-cer-evidence" }
   | { type: "complete-mission"; completedAt?: string }
   | { type: "restart-same-code" }
   | { type: "restart-new-code" };
 
-function createRunId() {
-  return `anonymous-${crypto.randomUUID()}`;
+function fallbackRunIdPart(value: number): string {
+  return Math.max(0, Math.floor(value)).toString(36);
+}
+
+export function createRunId(): string {
+  const localCrypto = globalThis.crypto;
+  if (typeof localCrypto?.randomUUID === "function") {
+    try {
+      return `anonymous-${localCrypto.randomUUID()}`;
+    } catch {
+      // Continue to a local-only fallback when a restricted browser rejects it.
+    }
+  }
+  if (typeof localCrypto?.getRandomValues === "function") {
+    try {
+      const values = localCrypto.getRandomValues(new Uint32Array(4));
+      return `anonymous-${[...values]
+        .map((value) => value.toString(16).padStart(8, "0"))
+        .join("")}`;
+    } catch {
+      // Continue to the last-resort local identifier below.
+    }
+  }
+  const performanceTime =
+    typeof globalThis.performance?.now === "function"
+      ? globalThis.performance.now()
+      : 0;
+  return `anonymous-${fallbackRunIdPart(Date.now())}-${fallbackRunIdPart(
+    performanceTime * 1_000,
+  )}-${fallbackRunIdPart(Math.random() * 0x1_0000_0000)}`;
 }
 
 export function createMissionState(
@@ -79,7 +113,7 @@ export function createMissionState(
   } = {},
 ): MissionState {
   return {
-    schemaVersion: "2.0.0",
+    schemaVersion: "2.1.0",
     simulationVersion: "2.0.0",
     runId: options.runId ?? createRunId(),
     startedAt: options.startedAt ?? new Date().toISOString(),
@@ -91,11 +125,13 @@ export function createMissionState(
     ecosystem: createEcosystemState(),
     outcomes: [],
     baselinePrediction: null,
+    baselineStep: "ready",
     decisionDraft: { actionId: null, prediction: null },
     committedDecision: null,
     stewardshipStep: "choose",
     revealedEvent: null,
     cer: createMiniCerDraft(),
+    cerCheckAttempts: 0,
   };
 }
 
@@ -128,20 +164,33 @@ export function missionReducer(
       }
     }
     case "run-baseline-round": {
-      if (state.phase !== "baseline" || state.ecosystem.round >= 2)
+      if (
+        state.phase !== "baseline" ||
+        state.baselineStep !== "ready" ||
+        state.ecosystem.round >= 2
+      )
         return state;
       const outcome = resolveRound(state.ecosystem, null, null);
       return {
         ...state,
-        phase: outcome.round === 2 ? "stewardship" : "baseline",
         ecosystem: outcome.stateAfter,
         outcomes: [...state.outcomes, outcome],
+        baselineStep: "review",
         stewardshipStep: "choose",
       };
+    }
+    case "continue-baseline": {
+      if (state.phase !== "baseline" || state.baselineStep !== "review")
+        return state;
+      return state.ecosystem.round === 2
+        ? { ...state, phase: "stewardship", baselineStep: "ready" }
+        : { ...state, baselineStep: "ready" };
     }
     case "choose-action": {
       if (state.phase !== "stewardship" || state.stewardshipStep !== "choose")
         return state;
+      const resource = STEWARDSHIP_ACTIONS[action.value].resource;
+      if (state.ecosystem.baseResources[resource] >= 50) return state;
       return {
         ...state,
         decisionDraft: { ...state.decisionDraft, actionId: action.value },
@@ -163,6 +212,9 @@ export function missionReducer(
         !state.decisionDraft.prediction
       )
         return state;
+      const resource =
+        STEWARDSHIP_ACTIONS[state.decisionDraft.actionId].resource;
+      if (state.ecosystem.baseResources[resource] >= 50) return state;
       const decision: StewardshipDecision = {
         round: state.ecosystem.round + 1,
         actionId: state.decisionDraft.actionId,
@@ -221,10 +273,23 @@ export function missionReducer(
       return state.phase === "mini-cer"
         ? { ...state, cer: structuredClone(action.value) }
         : state;
-    case "complete-mission": {
+    case "check-cer-evidence": {
       if (
         state.phase !== "mini-cer" ||
         !validateMiniCer(state.cer, state.outcomes).complete
+      )
+        return state;
+      return {
+        ...state,
+        cerCheckAttempts: Math.min(2, state.cerCheckAttempts + 1) as 0 | 1 | 2,
+      };
+    }
+    case "complete-mission": {
+      const validation = validateMiniCer(state.cer, state.outcomes);
+      if (
+        state.phase !== "mini-cer" ||
+        !validation.complete ||
+        state.cerCheckAttempts < 1
       )
         return state;
       return {

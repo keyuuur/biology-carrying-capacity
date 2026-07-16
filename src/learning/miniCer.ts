@@ -1,4 +1,8 @@
-import { classifyPopulationChange } from "../simulation/carryingCapacityModel";
+import {
+  calculateCapacity,
+  classifyPopulationChange,
+} from "../simulation/carryingCapacityModel";
+import { STEWARDSHIP_ACTIONS } from "../simulation/catalogs";
 import type { EventId, ResourceKey, RoundOutcome } from "../simulation/types";
 
 export type ClaimId = "capacity-changed" | "overshoot" | "population-responded";
@@ -8,6 +12,12 @@ export type DemographicProcess =
   | "deaths"
   | "immigration"
   | "emigration";
+export type MiniCerFeedbackField =
+  | "claim"
+  | "driver"
+  | "capacityDirection"
+  | "processes"
+  | "populationDirection";
 
 export interface MiniCerDraft {
   claimId: ClaimId | null;
@@ -25,6 +35,7 @@ export interface MiniCerValidation {
   consistent: boolean;
   evidenceValid: boolean;
   mismatchCount: number;
+  feedback: Partial<Record<MiniCerFeedbackField, string>>;
 }
 
 export const CLAIM_LABELS: Record<ClaimId, string> = {
@@ -63,6 +74,64 @@ export function getAvailableClaims(
   return available;
 }
 
+/**
+ * Return only drivers that changed the selected round's K or demographic
+ * accounting. This prevents an event from counting merely because it appeared
+ * in the round label.
+ */
+export function getCausalDrivers(
+  outcome: RoundOutcome,
+  claimId: ClaimId,
+): Array<ResourceKey | EventId> {
+  const drivers = new Set<ResourceKey | EventId>();
+  const eventId = outcome.eventId;
+  const decision = outcome.decision;
+  const actionResource = decision
+    ? STEWARDSHIP_ACTIONS[decision.actionId].resource
+    : null;
+  const baseWithoutAction = outcome.stateBefore.baseResources;
+  const baseWithAction = { ...baseWithoutAction };
+  if (actionResource) {
+    baseWithAction[actionResource] += 5;
+  }
+
+  // Capacity-change evidence needs a resource that changed the resulting K.
+  // Overshoot evidence can name the resource that set K. Population-response
+  // evidence can name a limiter when density pressure produced deaths.
+  for (const resource of outcome.limitingFactors) {
+    const changedCapacity = outcome.carryingCapacity !== 30;
+    if (
+      (claimId === "capacity-changed" && changedCapacity) ||
+      claimId === "overshoot" ||
+      (claimId === "population-responded" &&
+        outcome.demographics.densityDeaths > 0)
+    ) {
+      drivers.add(resource);
+    }
+  }
+
+  if (!eventId) return [...drivers];
+
+  const noEventCapacity = calculateCapacity(
+    baseWithAction,
+    outcome.stateBefore.modifiers,
+  ).carryingCapacity;
+  const eventChangedCapacity = noEventCapacity !== outcome.carryingCapacity;
+  const eventChangedPopulation =
+    (eventId === "disease" && outcome.demographics.eventDeaths > 0) ||
+    (eventId === "immigration" && outcome.demographics.immigration > 0) ||
+    (eventId === "emigration" && outcome.demographics.emigration > 0);
+  if (
+    (claimId === "capacity-changed" && eventChangedCapacity) ||
+    (claimId === "overshoot" && (eventChangedCapacity || eventChangedPopulation)) ||
+    (claimId === "population-responded" && eventChangedPopulation)
+  ) {
+    drivers.add(eventId);
+  }
+
+  return [...drivers];
+}
+
 export function validateMiniCer(
   draft: MiniCerDraft,
   outcomes: readonly RoundOutcome[],
@@ -94,29 +163,23 @@ export function validateMiniCer(
       consistent: false,
       evidenceValid: false,
       mismatchCount: complete ? 1 : 4,
+      feedback: {},
     };
   }
-  const selectedDriver = draft.driver;
-  if (!selectedDriver)
-    return {
-      complete: false,
-      consistent: false,
-      evidenceValid: false,
-      mismatchCount: 4,
-    };
 
-  let mismatchCount = 0;
+  const feedback: Partial<Record<MiniCerFeedbackField, string>> = {};
   const claimAvailable = getAvailableClaims(outcomes).includes(draft.claimId);
-  if (!claimAvailable) mismatchCount += 1;
-
   const claimMatchesEvidence =
     draft.claimId === "capacity-changed"
       ? stewardship.carryingCapacity !== baseline.carryingCapacity
       : draft.claimId === "overshoot"
         ? stewardship.deerAfter > stewardship.carryingCapacity
         : stewardship.deerAfter !== baseline.deerAfter;
-  if (!claimMatchesEvidence) mismatchCount += 1;
   const evidenceValid = claimAvailable && claimMatchesEvidence;
+  if (!evidenceValid) {
+    feedback.claim =
+      "These two graph points do not demonstrate the selected claim. Choose evidence where the claimed change is visible.";
+  }
 
   const actualCapacityDirection: CapacityDirection =
     stewardship.carryingCapacity > baseline.carryingCapacity
@@ -124,13 +187,15 @@ export function validateMiniCer(
       : stewardship.carryingCapacity < baseline.carryingCapacity
         ? "decreased"
         : "stayed-similar";
-  if (draft.capacityDirection !== actualCapacityDirection) mismatchCount += 1;
+  if (draft.capacityDirection !== actualCapacityDirection) {
+    feedback.capacityDirection = `Compare the two K values again: K ${actualCapacityDirection.replace("stayed-similar", "stayed the same")}.`;
+  }
 
-  const validDrivers = new Set<ResourceKey | EventId>([
-    ...stewardship.limitingFactors,
-    ...(stewardship.eventId ? [stewardship.eventId] : []),
-  ]);
-  if (!validDrivers.has(selectedDriver)) mismatchCount += 1;
+  const causalDrivers = getCausalDrivers(stewardship, draft.claimId);
+  if (!draft.driver || !causalDrivers.includes(draft.driver)) {
+    feedback.driver =
+      "Choose a resource or event that actually changed K or the demographic accounting in this round.";
+  }
 
   const expectedProcesses = new Set<DemographicProcess>();
   if (stewardship.demographics.births > 0) expectedProcesses.add("births");
@@ -139,29 +204,39 @@ export function validateMiniCer(
       stewardship.demographics.densityDeaths +
       stewardship.demographics.eventDeaths >
     0
-  )
+  ) {
     expectedProcesses.add("deaths");
-  if (stewardship.demographics.immigration > 0)
+  }
+  if (stewardship.demographics.immigration > 0) {
     expectedProcesses.add("immigration");
-  if (stewardship.demographics.emigration > 0)
+  }
+  if (stewardship.demographics.emigration > 0) {
     expectedProcesses.add("emigration");
+  }
   const selectedProcesses = new Set(draft.processes);
   if (
     selectedProcesses.size !== expectedProcesses.size ||
     [...expectedProcesses].some((process) => !selectedProcesses.has(process))
-  )
-    mismatchCount += 1;
+  ) {
+    feedback.processes =
+      "Select every process with a value greater than zero in the round record, and only those processes.";
+  }
 
-  if (
-    draft.populationDirection !==
-    classifyPopulationChange(stewardship.deerBefore, stewardship.deerAfter)
-  )
-    mismatchCount += 1;
+  const actualPopulationDirection = classifyPopulationChange(
+    stewardship.deerBefore,
+    stewardship.deerAfter,
+  );
+  if (draft.populationDirection !== actualPopulationDirection) {
+    feedback.populationDirection =
+      "Compare N before and after. A change of 2 or more is an increase or decrease; −1 to +1 remains near stable.";
+  }
 
+  const mismatchCount = Object.keys(feedback).length;
   return {
     complete: true,
     consistent: mismatchCount === 0,
     evidenceValid,
     mismatchCount,
+    feedback,
   };
 }

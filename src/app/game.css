@@ -163,6 +163,7 @@ h2 {
   right: 18px;
   bottom: 18px;
   max-width: 420px;
+  pointer-events: none;
 }
 .field-label,
 .explanation-label,
@@ -464,6 +465,15 @@ textarea {
   gap: 7px;
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
+.resource-concealment {
+  min-height: 72px;
+  padding: 16px;
+  border: 2px dashed #8a9787;
+  border-radius: 12px;
+  background: #f5f6f1;
+  color: var(--ink-soft);
+  font-weight: 750;
+}
 .resource-card {
   position: relative;
   display: flex;
@@ -621,6 +631,12 @@ textarea {
   color: var(--ink-soft);
   line-height: 1.45;
 }
+.outcome-summary .causal-distinction {
+  color: var(--ink);
+  padding: 10px 12px;
+  border-left: 5px solid var(--gold);
+  background: #fff7dd;
+}
 .demographic-grid {
   display: grid;
   margin: 0;
@@ -741,7 +757,8 @@ textarea {
   overflow: auto;
 }
 .graph-data table,
-.timeline table {
+.timeline table,
+.comparison-panel table {
   width: 100%;
   border-collapse: collapse;
   text-align: left;
@@ -749,7 +766,9 @@ textarea {
 .graph-data th,
 .graph-data td,
 .timeline th,
-.timeline td {
+.timeline td,
+.comparison-panel th,
+.comparison-panel td {
   padding: 8px;
   border-bottom: 1px solid #dfe5df;
   white-space: nowrap;
@@ -818,6 +837,29 @@ textarea {
 .cer-form textarea {
   margin-top: 7px;
   line-height: 1.5;
+}
+.cer-field-feedback,
+.cer-check-guidance,
+.cer-check-success {
+  margin: 3px 0 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  line-height: 1.45;
+}
+.cer-field-feedback,
+.cer-check-guidance {
+  border-left: 5px solid #a65f18;
+  background: #fff3df;
+  color: #60370f;
+}
+.cer-check-success {
+  border-left: 5px solid var(--forest);
+  background: #eaf4e6;
+}
+.cer-check-actions {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: 1fr 1fr;
 }
 .character-count {
   margin: 4px 0 12px;
@@ -927,6 +969,9 @@ textarea {
   box-shadow: none;
   grid-template-columns: minmax(260px, 0.7fr) minmax(420px, 1.3fr);
 }
+.comparison-panel .table-scroll {
+  grid-column: 1 / -1;
+}
 .comparison-panel p {
   margin-bottom: 0;
   color: var(--ink-soft);
@@ -955,6 +1000,25 @@ textarea {
 }
 .copy-status {
   text-align: right;
+}
+.manual-report {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 18px;
+}
+.manual-report h2,
+.manual-report p {
+  margin: 0;
+}
+.manual-report textarea {
+  min-height: 260px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.875rem;
+}
+.manual-report button {
+  justify-self: start;
+  min-height: 48px;
 }
 .clear-result {
   display: flex;
@@ -1026,6 +1090,9 @@ textarea {
     align-self: flex-start;
   }
   .comparison-panel {
+    grid-template-columns: 1fr;
+  }
+  .cer-check-actions {
     grid-template-columns: 1fr;
   }
 }

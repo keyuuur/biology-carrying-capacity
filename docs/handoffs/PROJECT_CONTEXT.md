@@ -12,12 +12,23 @@ season.
 
 - The connected mission is briefing, two deterministic baselines, six seeded
   stewardship rounds, guided mini-CER, resilience profile, and replay.
+- Baseline K, resources, and limiting factors stay concealed until round 1 is
+  resolved. Each baseline resolution enters a persisted review step before the
+  next round, preventing double resolution.
 - Students improve exactly one base resource by 5 each stewardship round, then
   predict before seeing the event.
 - Every mission contains drought, severe storm, good growing season, disease,
   immigration, and emigration exactly once in a code-dependent order.
 - Results describe four independent dimensions. There are no points, ranks,
   leaderboards, or single deer-maximization score.
+- Habitat foundation is based on how many stewardship rounds have permanent
+  base-resource K at least 40. Overall language remains qualitative and follows
+  the approved two-Strong/no-more-than-one-needs rule.
+- Every resolved round exposes a derived causal record, including the
+  counterfactual action effect under the same event. Stored round outcomes and
+  the simulation version remain unchanged.
+- The mini-CER checks structured consistency, offers one revision or a
+  non-punitive finish route, and never auto-grades prose.
 - The unstructured sandbox was removed. Replay is the supported comparison path.
 
 ## Science guardrails
@@ -45,6 +56,9 @@ season.
 - Store only versioned anonymous mission/result state on-device. Never add name,
   email, period, login, analytics, device ID, or transmission without a newly
   approved privacy design.
+- Storage failures must never stop play. Mission restore uses semantic
+  recomputation, cleanup touches only the two app keys, and local run-ID
+  fallbacks never consume the seeded-event stream.
 - Maintain 48 px touch targets, 16 px body text, visible focus, semantic
   fieldsets, text-plus-color states, reduced motion, live outcome announcements,
   an exact graph-value table, and a complete non-WebGL path.

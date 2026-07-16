@@ -26,6 +26,19 @@ export const EMPTY_MODIFIERS: Readonly<ResourceModifiers> = {
 export const INITIAL_DEER_POPULATION = 30;
 export const RESOURCE_KEYS: readonly ResourceKey[] = ["food", "water", "space"];
 
+export interface ActionImpact {
+  resource: ResourceKey;
+  startingCarryingCapacity: number;
+  startingLimitingFactors: ResourceKey[];
+  baseResourceBefore: number;
+  baseResourceAfter: number;
+  carryingCapacityWithoutAction: number;
+  carryingCapacityWithAction: number;
+  carryingCapacityDelta: number;
+  limitingFactorsWithoutAction: ResourceKey[];
+  limitingFactorsWithAction: ResourceKey[];
+}
+
 export function roundHalfUp(value: number): number {
   return Math.floor(value + 0.5);
 }
@@ -204,6 +217,50 @@ export function resolveRound(
     deerBefore: state.deerPopulation,
     deerAfter,
     stateAfter,
+  };
+}
+
+/**
+ * Replays only the capacity side of a completed stewardship round so learning
+ * feedback can compare the chosen action with the same event and no action.
+ * This is derived data and deliberately does not become part of RoundOutcome.
+ */
+export function calculateActionImpact(
+  outcome: RoundOutcome,
+): ActionImpact | null {
+  if (!outcome.decision || !outcome.eventId) return null;
+
+  const resource = STEWARDSHIP_ACTIONS[outcome.decision.actionId].resource;
+  const startingCapacity = calculateCapacity(
+    outcome.stateBefore.baseResources,
+    outcome.stateBefore.modifiers,
+  );
+  const modifiersWithEvent = applyEvent(
+    outcome.stateBefore.modifiers,
+    outcome.eventId,
+  );
+  const withoutAction = calculateCapacity(
+    outcome.stateBefore.baseResources,
+    modifiersWithEvent,
+  );
+  const resourcesWithAction = applyAction(
+    outcome.stateBefore.baseResources,
+    outcome.decision,
+  );
+  const withAction = calculateCapacity(resourcesWithAction, modifiersWithEvent);
+
+  return {
+    resource,
+    startingCarryingCapacity: startingCapacity.carryingCapacity,
+    startingLimitingFactors: [...startingCapacity.limitingFactors],
+    baseResourceBefore: outcome.stateBefore.baseResources[resource],
+    baseResourceAfter: resourcesWithAction[resource],
+    carryingCapacityWithoutAction: withoutAction.carryingCapacity,
+    carryingCapacityWithAction: withAction.carryingCapacity,
+    carryingCapacityDelta:
+      withAction.carryingCapacity - withoutAction.carryingCapacity,
+    limitingFactorsWithoutAction: [...withoutAction.limitingFactors],
+    limitingFactorsWithAction: [...withAction.limitingFactors],
   };
 }
 

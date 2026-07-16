@@ -3,6 +3,7 @@ import { buildGraphPoints } from "../app/graphData";
 import type { MissionAction, MissionState } from "../app/missionState";
 import type { HabitatAssetStatus, ResourceLevel } from "../game/habitatScene";
 import {
+  calculateActionImpact,
   calculateCapacity,
   classifyPopulationChange,
 } from "../simulation/carryingCapacityModel";
@@ -58,6 +59,7 @@ export function SimulationPanel({
   const points = buildGraphPoints(state.outcomes);
   const nextRound = Math.min(8, state.ecosystem.round + 1);
   const isBaseline = state.phase === "baseline";
+  const baselineReview = isBaseline && state.baselineStep === "review";
   const event = state.revealedEvent
     ? HABITAT_EVENTS[state.revealedEvent]
     : null;
@@ -79,6 +81,8 @@ export function SimulationPanel({
     : state.ecosystem.baseResources;
   const workspaceRound = showingResolvedOutcome
     ? state.ecosystem.round
+    : baselineReview
+      ? state.ecosystem.round
     : nextRound;
   const activity =
     lastOutcome && lastOutcome.deerAfter < lastOutcome.deerBefore
@@ -94,14 +98,16 @@ export function SimulationPanel({
           </p>
           <h1 tabIndex={-1}>
             {isBaseline
-              ? `Baseline round ${nextRound}`
+              ? `Baseline round ${workspaceRound}${baselineReview ? " review" : ""}`
               : showingResolvedOutcome
                 ? `Stewardship round ${workspaceRound} outcome`
                 : `Stewardship round ${workspaceRound}`}
           </h1>
           <p>
             {isBaseline
-              ? "Keep every condition unchanged and observe births and deaths."
+              ? baselineReview
+                ? "Inspect carrying capacity, the limiting resource, births, and deaths before continuing."
+                : "Keep every condition unchanged and observe births and deaths."
               : showingResolvedOutcome
                 ? "Review this round's resolved resources, carrying capacity, and demographic record before continuing."
                 : "Inspect the evidence, protect one resource, then predict before the event is revealed."}
@@ -161,9 +167,15 @@ export function SimulationPanel({
           <div className="habitat-stage">
             <HabitatViewport
               population={state.ecosystem.deerPopulation}
-              foodLevel={resourceLevel(displayEffective.food)}
-              waterLevel={resourceLevel(displayEffective.water)}
-              spaceLevel={resourceLevel(displayEffective.space)}
+              foodLevel={
+                capacityRevealed ? resourceLevel(displayEffective.food) : "medium"
+              }
+              waterLevel={
+                capacityRevealed ? resourceLevel(displayEffective.water) : "medium"
+              }
+              spaceLevel={
+                capacityRevealed ? resourceLevel(displayEffective.space) : "medium"
+              }
               activity={activity}
               onAssetStatus={onAssetStatus}
             />
@@ -181,17 +193,31 @@ export function SimulationPanel({
               </span>
             </div>
           </div>
-          <ResourceStrip
-            base={displayBase}
-            effective={displayEffective}
-            limitingFactors={capacityRevealed ? displayFactors : []}
-          />
+          {capacityRevealed ? (
+            <ResourceStrip
+              base={displayBase}
+              effective={displayEffective}
+              limitingFactors={displayFactors}
+            />
+          ) : (
+            <div className="resource-concealment" role="note">
+              Resource values and the limiting factor will be revealed after
+              baseline round 1 resolves.
+            </div>
+          )}
         </section>
 
         <section
           className={`graph-pane ${evidenceTab === "graph" ? "is-tab-visible" : ""}`}
         >
-          <PopulationGraph points={points} />
+          {capacityRevealed ? (
+            <PopulationGraph points={points} />
+          ) : (
+            <div className="resource-concealment" role="note">
+              The first N and K evidence point will appear after baseline round
+              1 resolves.
+            </div>
+          )}
           <aside className="science-note">
             <strong>Simplified classroom model</strong>
             <p>
@@ -235,13 +261,36 @@ function BaselineControls({
   dispatch: Dispatch<MissionAction>;
 }) {
   const round = state.ecosystem.round + 1;
+  if (state.baselineStep === "review") {
+    const outcome = state.outcomes.at(-1);
+    return (
+      <div className="decision-card baseline-review-card">
+        <p className="eyebrow">Baseline round {state.ecosystem.round} resolved</p>
+        <h2>Stability includes turnover</h2>
+        <p>
+          {outcome
+            ? `K was ${outcome.carryingCapacity}, limited by ${formatFactors(outcome.limitingFactors)}. ${outcome.demographics.births} births balanced ${outcome.demographics.naturalDeaths + outcome.demographics.densityDeaths} deaths, leaving N at ${outcome.deerAfter}.`
+            : "Review the revealed carrying capacity and demographic record."}
+        </p>
+        <button
+          className="primary-button primary-button--wide sticky-action"
+          type="button"
+          onClick={() => dispatch({ type: "continue-baseline" })}
+        >
+          {state.ecosystem.round === 2
+            ? "Begin stewardship"
+            : "Continue to baseline round 2"}
+        </button>
+      </div>
+    );
+  }
   return (
     <div className="decision-card">
       <p className="eyebrow">No action or event</p>
       <h2>Run baseline round {round}</h2>
       <p>
-        Food is limiting at 30, so K = 30. The model will show that stability
-        includes both births and deaths.
+        Keep conditions unchanged. Resolve the round to discover K, its
+        limiting resource, and how births and deaths can still balance.
       </p>
       <button
         className="primary-button primary-button--wide"
@@ -436,6 +485,15 @@ function OutcomeSummary({
     outcome.deerAfter,
   );
   const event = outcome.eventId ? HABITAT_EVENTS[outcome.eventId] : null;
+  const startingCapacity = calculateCapacity(
+    outcome.stateBefore.baseResources,
+    outcome.stateBefore.modifiers,
+  );
+  const actionImpact = calculateActionImpact(outcome);
+  const gap = outcome.deerAfter - outcome.carryingCapacity;
+  const action = outcome.decision
+    ? STEWARDSHIP_ACTIONS[outcome.decision.actionId]
+    : null;
   return (
     <aside className="outcome-summary" role="status" aria-live="polite">
       <div>
@@ -446,6 +504,58 @@ function OutcomeSummary({
         </h2>
       </div>
       <dl className="demographic-grid">
+        <div>
+          <dt>Starting N</dt>
+          <dd>{outcome.deerBefore}</dd>
+        </div>
+        <div>
+          <dt>Starting K</dt>
+          <dd>{startingCapacity.carryingCapacity}</dd>
+        </div>
+        <div>
+          <dt>Starting limiter</dt>
+          <dd>{formatFactors(startingCapacity.limitingFactors)}</dd>
+        </div>
+        <div>
+          <dt>Action</dt>
+          <dd>{action?.title ?? "None"}</dd>
+        </div>
+        <div>
+          <dt>Base change</dt>
+          <dd>
+            {actionImpact
+              ? `${formatFactors([actionImpact.resource])} ${actionImpact.baseResourceBefore} → ${actionImpact.baseResourceAfter}`
+              : "None"}
+          </dd>
+        </div>
+        <div>
+          <dt>Action effect on K</dt>
+          <dd>
+            {actionImpact
+              ? `${actionImpact.carryingCapacityWithoutAction} → ${actionImpact.carryingCapacityWithAction} (${actionImpact.carryingCapacityDelta >= 0 ? "+" : ""}${actionImpact.carryingCapacityDelta})`
+              : "None"}
+          </dd>
+        </div>
+        <div>
+          <dt>Event</dt>
+          <dd>{event?.title ?? "None"}</dd>
+        </div>
+        <div>
+          <dt>Event type</dt>
+          <dd>{event?.classificationLabel ?? "Controlled baseline"}</dd>
+        </div>
+        <div>
+          <dt>Event effect</dt>
+          <dd>{event?.effectLabel ?? "No event effect"}</dd>
+        </div>
+        <div>
+          <dt>Resolved K</dt>
+          <dd>{outcome.carryingCapacity}</dd>
+        </div>
+        <div>
+          <dt>Resolved limiter</dt>
+          <dd>{formatFactors(outcome.limitingFactors)}</dd>
+        </div>
         <div>
           <dt>Births</dt>
           <dd>+{outcome.demographics.births}</dd>
@@ -470,7 +580,25 @@ function OutcomeSummary({
           <dt>Emigration</dt>
           <dd>−{outcome.demographics.emigration}</dd>
         </div>
+        <div>
+          <dt>Final N</dt>
+          <dd>{outcome.deerAfter}</dd>
+        </div>
+        <div>
+          <dt>N − K gap</dt>
+          <dd>{gap > 0 ? `+${gap}` : gap}</dd>
+        </div>
       </dl>
+      {event &&
+      (outcome.eventId === "drought" || outcome.eventId === "severe-storm") ? (
+        <p className="causal-distinction">
+          <strong>{event.title} was a density-independent resource shock.</strong>{" "}
+          It changed habitat conditions regardless of herd size. The{" "}
+          {outcome.demographics.densityDeaths} crowding deaths that followed
+          were density-dependent because they increased with population pressure
+          relative to K.
+        </p>
+      ) : null}
       <p>
         <strong>
           {prediction === actual

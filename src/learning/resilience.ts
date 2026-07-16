@@ -27,7 +27,7 @@ const HARMFUL_EVENTS = new Set<EventId>(["drought", "severe-storm", "disease"]);
 
 export function calculateResilience(
   outcomes: readonly RoundOutcome[],
-  finalState: EcosystemState,
+  _finalState: EcosystemState,
   cer: MiniCerValidation,
 ): ResilienceSummary {
   const stewardship = outcomes.filter((round) => round.round >= 3);
@@ -43,11 +43,13 @@ export function calculateResilience(
         ? "developing"
         : "needs-attention";
 
-  const baseCapacity = Math.min(...Object.values(finalState.baseResources));
+  const strongFoundationRounds = stewardship.filter(
+    (round) => Math.min(...Object.values(round.stateAfter.baseResources)) >= 40,
+  ).length;
   const foundationStatus: DimensionStatus =
-    baseCapacity >= 40
+    strongFoundationRounds >= 5
       ? "strong"
-      : baseCapacity >= 30
+      : strongFoundationRounds >= 3
         ? "developing"
         : "needs-attention";
 
@@ -92,7 +94,7 @@ export function calculateResilience(
       id: "foundation",
       title: "Habitat foundation",
       status: foundationStatus,
-      detail: `The final base habitat supports about ${baseCapacity} deer before seasonal effects.`,
+      detail: `${strongFoundationRounds} of 6 stewardship rounds had a permanent base habitat capacity of at least 40 before seasonal effects.`,
     },
     {
       id: "recovery",
@@ -117,11 +119,11 @@ export function calculateResilience(
     (item) => item.status === "needs-attention",
   ).length;
   const overall: OverallResilience =
-    strongCount >= 3 && attentionCount === 0
-      ? "resilient"
-      : attentionCount <= 1
-        ? "recovering"
-        : "needs-another-strategy";
+    attentionCount >= 2
+      ? "needs-another-strategy"
+      : strongCount >= 2 && attentionCount <= 1
+        ? "resilient"
+        : "recovering";
 
   return { overall, dimensions };
 }
