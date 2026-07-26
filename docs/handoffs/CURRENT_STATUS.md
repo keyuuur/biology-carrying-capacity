@@ -8,11 +8,12 @@ Last updated: 2026-07-26
 - Pre-sprint checkpoint: `c3b8819 feat: add habitat pilot diagnostics and cleanup`
 - Implementation gate: the functional-clarity pass is implemented and locally
   verified; physical iPad pilot remains the next gate before visual polish
-- GitHub release: authorized and ready to publish from this branch after the
-  verification listed below. The repository has no Apps Script, CLASP, Vercel,
-  or other deployment configuration, so no separate app/deployment push exists.
-- External state: GitHub is the only configured external target. No public
-  preview, classroom deployment, or student-data transmission is configured.
+- GitHub release: commit `0368ff4 feat: clarify habitat mission workflow` was
+  pushed to `origin/codex/habitat-stewardship-overhaul` on 2026-07-26.
+- External state: GitHub is the only configured external target. The repository
+  has no Apps Script, CLASP, Vercel, or other deployment configuration, so no
+  separate app/deployment push exists. No public preview, classroom deployment,
+  or student-data transmission is configured.
 
 ## Directly verified
 
