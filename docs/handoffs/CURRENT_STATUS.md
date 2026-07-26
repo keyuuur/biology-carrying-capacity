@@ -1,28 +1,44 @@
 # Habitat Balance Lab Current Status
 
-Last updated: 2026-07-16
+Last updated: 2026-07-26
 
 ## Current posture
 
 - Branch: `codex/habitat-stewardship-overhaul`
 - Pre-sprint checkpoint: `c3b8819 feat: add habitat pilot diagnostics and cleanup`
-- Implementation gate: pre-UI functionality hardening implemented and locally
+- Implementation gate: the functional-clarity pass is implemented and locally
   verified; physical iPad pilot remains the next gate before visual polish
-- External state: no push, public preview, publishing, or deployment performed
+- GitHub release: authorized and ready to publish from this branch after the
+  verification listed below. The repository has no Apps Script, CLASP, Vercel,
+  or other deployment configuration, so no separate app/deployment push exists.
+- External state: GitHub is the only configured external target. No public
+  preview, classroom deployment, or student-data transmission is configured.
 
 ## Directly verified
 
-- Current unit suite: 64 tests in 8 files passed.
+- On 2026-07-26, current unit suite: 68 tests in 9 files passed.
+- Current Playwright suite: 6 Chromium tests passed. It completes DEER2,
+  HAB42, and K9LAB missions and covers refresh/resume, blocked storage,
+  clipboard fallback, cleanup, same-season replay, portrait/landscape,
+  compact evidence disclosures, and the opt-in 3D fallback path.
+- Functional-clarity behavior is verified: action-first small-screen tabs,
+  semantic board-first habitat visualization, explicit 3D request/fallback,
+  concise round stories, expandable exact records, compact results exploration,
+  and claim-filtered mini-CER evidence choices with round 2 defaulted.
+- Replacement briefing, action, outcome, mini-CER, and results PNGs are in the
+  ignored `test-artifacts/playwright/` folder. They are intentionally local and
+  excluded from Git.
 - Committed Playwright coverage includes a complete golden mission, both
   persisted refresh checkpoints, missing `randomUUID`, blocked storage,
   clipboard success and rejection, malformed-save recovery, both cleanup
   routes, same-season replay comparison, portrait/landscape, hidden QA
   controls, forced fallback, and a basic accessibility smoke check.
-- Lint and production build passed.
-- Enforced build budgets passed: initial JavaScript 77,942/153,600 bytes
-  gzip; lazy habitat JavaScript 134,749/184,320 bytes gzip; total lazy
-  habitat payload 534,907/1,048,576 bytes.
-- `DEER2`, `HAB42`, and `K9LAB` completed all eight rounds, the mini-CER,
+- On 2026-07-26, lint and production build passed.
+- Enforced build budgets passed: initial JavaScript 81,391/153,600 bytes
+  gzip; lazy habitat JavaScript 134,019/184,320 bytes gzip; total lazy
+  habitat payload 532,717/1,048,576 bytes.
+- On 2026-07-26, the 6-test Chromium suite completed `DEER2`, `HAB42`, and
+  `K9LAB` through all eight rounds, the mini-CER,
   results, report-copy path, and anonymous-state assertions in a real Chromium
   browser. All golden event orders, baseline invariants, disease deaths,
   immigration, and emigration accounting matched.
@@ -67,6 +83,10 @@ Last updated: 2026-07-16
   reduced-motion behavior, performance downgrade, and informative fallback.
 - Landscape, portrait, and below-800 px evidence-tab layouts with 48 px controls,
   visible focus, live outcome text, and text-plus-color status.
+- At 900 px and below, explicit Habitat, Graph, and Action/Outcome tabs make the
+  next required decision the default view. The 2D evidence board is immediate;
+  3D is optional and non-authoritative. Results and causal records are
+  compact-first with exact data available on demand.
 
 ## Remaining physical pilot checks
 

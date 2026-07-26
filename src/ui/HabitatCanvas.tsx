@@ -1,27 +1,24 @@
 import { useEffect, useRef, useState } from "react";
 import {
   createHabitatScene,
-  type HabitatActivity,
   type HabitatAssetStatus,
   type HabitatDiagnostics,
+  type HabitatFallbackReason,
   type HabitatSceneController,
-  type ResourceLevel,
+  type HabitatVisualState,
 } from "../game/habitatScene";
+import { HabitatEvidenceBoard } from "./HabitatEvidenceBoard";
 
-export type HabitatCanvasProps = {
-  population: number;
-  foodLevel: ResourceLevel;
-  waterLevel: ResourceLevel;
-  spaceLevel: ResourceLevel;
-  activity?: HabitatActivity;
+export type HabitatCanvasProps = HabitatVisualState & {
   className?: string;
   onAssetStatus?: (status: HabitatAssetStatus) => void;
+  onFallback?: (reason: HabitatFallbackReason) => void;
 };
 
 const hostStyle = {
   position: "relative",
   width: "100%",
-  minHeight: "300px",
+  minHeight: "inherit",
   overflow: "hidden",
   borderRadius: "inherit",
   background: "#c7e5eb",
@@ -31,39 +28,7 @@ const canvasStyle = {
   display: "block",
   width: "100%",
   height: "100%",
-  minHeight: "300px",
-} as const;
-
-const statusStyle = {
-  position: "absolute",
-  left: "12px",
-  bottom: "12px",
-  maxWidth: "min(90%, 430px)",
-  padding: "8px 12px",
-  borderRadius: "10px",
-  color: "#183329",
-  background: "rgba(249, 252, 244, 0.94)",
-  boxShadow: "0 2px 12px rgba(30, 62, 49, 0.16)",
-  fontSize: "0.875rem",
-  fontWeight: 650,
-  lineHeight: 1.35,
-  pointerEvents: "none",
-} as const;
-
-const markerNoteStyle = {
-  position: "absolute",
-  right: "12px",
-  bottom: "12px",
-  maxWidth: "min(86%, 310px)",
-  padding: "7px 10px",
-  borderRadius: "10px",
-  color: "#183329",
-  background: "rgba(249, 252, 244, 0.92)",
-  boxShadow: "0 2px 12px rgba(30, 62, 49, 0.14)",
-  fontSize: "0.875rem",
-  fontWeight: 650,
-  lineHeight: 1.35,
-  pointerEvents: "none",
+  minHeight: "inherit",
 } as const;
 
 const qaPanelStyle = {
@@ -95,48 +60,6 @@ const qaButtonStyle = {
   fontWeight: 700,
 } as const;
 
-const rendererFallbackStyle = {
-  display: "grid",
-  minHeight: "300px",
-  placeItems: "center",
-  padding: "28px",
-  color: "#183329",
-  background: "linear-gradient(180deg, #c7e5eb 0 52%, #78a95c 52% 100%)",
-  textAlign: "center",
-} as const;
-
-const fallbackBoardStyle = {
-  display: "grid",
-  width: "min(100%, 38rem)",
-  gap: "16px",
-} as const;
-
-const fallbackHerdStyle = {
-  display: "flex",
-  minHeight: "82px",
-  flexWrap: "wrap",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: "8px",
-  padding: "14px",
-  border: "3px solid rgba(80, 63, 38, 0.62)",
-  borderRadius: "16px",
-  background: "rgba(120, 169, 92, 0.74)",
-} as const;
-
-const fallbackResourcesStyle = {
-  display: "grid",
-  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-  gap: "8px",
-} as const;
-
-const fallbackResourceStyle = {
-  padding: "10px 6px",
-  borderRadius: "10px",
-  background: "rgba(249, 252, 244, 0.94)",
-  lineHeight: 1.35,
-} as const;
-
 export function HabitatCanvas({
   population,
   foodLevel,
@@ -145,13 +68,14 @@ export function HabitatCanvas({
   activity = "idle",
   className,
   onAssetStatus,
+  onFallback,
 }: HabitatCanvasProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const controllerRef = useRef<HabitatSceneController | null>(null);
+  const fallbackCallbackRef = useRef(onFallback);
   const statusCallbackRef = useRef(onAssetStatus);
-  const [assetStatus, setAssetStatus] = useState<HabitatAssetStatus>("loading");
-  const [rendererFailed, setRendererFailed] = useState(false);
+  const [rendererReady, setRendererReady] = useState(false);
   const [diagnostics, setDiagnostics] = useState<HabitatDiagnostics>({
     fps: null,
     quality: "standard",
@@ -163,8 +87,9 @@ export function HabitatCanvas({
     new URLSearchParams(window.location.search).get("qa") === "habitat";
 
   useEffect(() => {
+    fallbackCallbackRef.current = onFallback;
     statusCallbackRef.current = onAssetStatus;
-  }, [onAssetStatus]);
+  }, [onFallback, onAssetStatus]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -181,19 +106,23 @@ export function HabitatCanvas({
     let removeVisibilityListener: () => void = () => {};
     let active = true;
     let onscreen = true;
+    let failed = false;
 
     const syncSceneActivity = () => {
       controllerRef.current?.setActive(onscreen && !document.hidden);
     };
 
-    const reportStatus = (status: HabitatAssetStatus) => {
-      if (!active) return;
-      setAssetStatus(status);
-      statusCallbackRef.current?.(status);
+    const fail = (reason: HabitatFallbackReason) => {
+      if (!active || failed) return;
+      failed = true;
+      setRendererReady(false);
+      controllerRef.current?.dispose();
+      controllerRef.current = null;
+      statusCallbackRef.current?.("fallback");
+      fallbackCallbackRef.current?.(reason);
     };
 
     try {
-      reportStatus("loading");
       const controller = createHabitatScene({
         canvas,
         population,
@@ -201,7 +130,8 @@ export function HabitatCanvas({
         waterLevel,
         spaceLevel,
         activity,
-        onAssetStatus: reportStatus,
+        onAssetStatus: (status) => statusCallbackRef.current?.(status),
+        onFallback: fail,
         onDiagnostics: qaMode
           ? (nextDiagnostics) => {
               if (active) setDiagnostics(nextDiagnostics);
@@ -209,14 +139,12 @@ export function HabitatCanvas({
           : undefined,
       });
       controllerRef.current = controller;
+      setRendererReady(true);
 
       const handleVisibilityChange = () => syncSceneActivity();
       document.addEventListener("visibilitychange", handleVisibilityChange);
       removeVisibilityListener = () =>
-        document.removeEventListener(
-          "visibilitychange",
-          handleVisibilityChange,
-        );
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
       if (typeof IntersectionObserver !== "undefined") {
         intersectionObserver = new IntersectionObserver(
           ([entry]) => {
@@ -230,10 +158,7 @@ export function HabitatCanvas({
 
       const handleContextLost = (event: Event) => {
         event.preventDefault();
-        controller.dispose();
-        controllerRef.current = null;
-        setRendererFailed(true);
-        reportStatus("fallback");
+        fail("context-lost");
       };
       canvas.addEventListener("webglcontextlost", handleContextLost);
       removeContextListener = () =>
@@ -267,12 +192,8 @@ export function HabitatCanvas({
         observer = new ResizeObserver(scheduleResize);
         observer.observe(host);
       }
-    } catch (error) {
-      console.warn("The 3D habitat could not start.", error);
-      controllerRef.current?.dispose();
-      controllerRef.current = null;
-      setRendererFailed(true);
-      reportStatus("fallback");
+    } catch {
+      fail("unavailable");
     }
 
     return () => {
@@ -300,95 +221,41 @@ export function HabitatCanvas({
     });
   }, [population, foodLevel, waterLevel, spaceLevel, activity]);
 
-  const fallbackMessage = rendererFailed
-    ? "The optional 3D view is unavailable right now. This habitat board shows the same population and resource conditions."
-    : "The habitat is using lightweight deer markers. Population numbers remain accurate.";
-  const displayedPopulation = Number.isFinite(population)
-    ? Math.max(0, population)
-    : 0;
-  const visibleMarkerCount = Math.min(10, Math.ceil(displayedPopulation / 5));
-  const resourceLabels = [
-    ["Food", foodLevel],
-    ["Water", waterLevel],
-    ["Space", spaceLevel],
-  ] as const;
-
   return (
-    <div ref={hostRef} className={className} style={hostStyle}>
-      {rendererFailed ? (
-        <div style={rendererFallbackStyle}>
-          <div style={fallbackBoardStyle}>
-            <div
-              role="img"
-              aria-label={`Habitat board with ${visibleMarkerCount} approximate deer markers representing a simulated population of ${displayedPopulation}. Food is ${foodLevel}, water is ${waterLevel}, and space is ${spaceLevel}.`}
-              style={fallbackHerdStyle}
-            >
-              {Array.from({ length: visibleMarkerCount }, (_, index) => (
-                <span
-                  key={index}
-                  aria-hidden="true"
-                  style={{ fontSize: "1.8rem" }}
-                >
-                  ●
-                </span>
-              ))}
-              {visibleMarkerCount === 0 ? (
-                <strong>No deer markers</strong>
-              ) : null}
-            </div>
-            <div style={fallbackResourcesStyle}>
-              {resourceLabels.map(([label, level]) => (
-                <div key={label} style={fallbackResourceStyle}>
-                  <strong>{label}</strong>
-                  <br />
-                  {level}
-                </div>
-              ))}
-            </div>
-            <p role="status" style={{ margin: 0, fontWeight: 700 }}>
-              {fallbackMessage} The graph and values are authoritative.
-            </p>
-          </div>
-        </div>
-      ) : (
-        <canvas
-          ref={canvasRef}
-          role="img"
-          aria-label={`Three-dimensional fenced habitat showing about one deer model for every five of the ${displayedPopulation} deer in the simulation.`}
-          style={canvasStyle}
-        />
-      )}
-
-      {assetStatus !== "ready" && !rendererFailed ? (
-        <div role="status" aria-live="polite" style={statusStyle}>
-          {assetStatus === "loading"
-            ? "Preparing the habitat view…"
-            : fallbackMessage}
+    <div
+      ref={hostRef}
+      className={`habitat-three-canvas ${rendererReady ? "" : "habitat-three-canvas--not-ready"} ${className ?? ""}`.trim()}
+      style={hostStyle}
+    >
+      <canvas
+        ref={canvasRef}
+        role="img"
+        aria-label={`Three-dimensional fenced habitat showing about one deer model for every five of the ${Math.max(0, population)} deer in the simulation.`}
+        style={canvasStyle}
+      />
+      {!rendererReady ? (
+        <div className="habitat-three-canvas__loading">
+          <HabitatEvidenceBoard
+            population={population}
+            foodLevel={foodLevel}
+            waterLevel={waterLevel}
+            spaceLevel={spaceLevel}
+            activity={activity}
+            notice="Opening the optional 3D habitat. The board remains accurate."
+          />
         </div>
       ) : null}
-
-      {assetStatus === "ready" && !rendererFailed ? (
-        <div style={markerNoteStyle}>
-          Up to 10 markers represent the herd. The graph and values are exact.
-        </div>
-      ) : null}
-
       {qaMode ? (
         <aside style={qaPanelStyle} aria-label="Habitat QA diagnostics">
           <strong>Habitat QA</strong>
           <span data-testid="habitat-qa-fps">
-            FPS: {rendererFailed ? "not applicable" : diagnostics.fps ?? "measuring"}
+            FPS: {diagnostics.fps ?? "measuring"}
           </span>
-          <span data-testid="habitat-qa-quality">
-            Quality: {diagnostics.quality}
-          </span>
-          <span>
-            Animation: {rendererFailed ? "paused" : diagnostics.animation}
-          </span>
+          <span data-testid="habitat-qa-quality">Quality: {diagnostics.quality}</span>
+          <span>Animation: {diagnostics.animation}</span>
           <button
             type="button"
             style={qaButtonStyle}
-            disabled={rendererFailed}
             onClick={() => {
               controllerRef.current?.forceLowQualityForQa();
               setQaNotice("Low-quality rendering requested.");
@@ -399,13 +266,11 @@ export function HabitatCanvas({
           <button
             type="button"
             style={qaButtonStyle}
-            disabled={rendererFailed}
             onClick={() => {
-              const started =
-                controllerRef.current?.loseContextForQa() ?? false;
+              const started = controllerRef.current?.loseContextForQa() ?? false;
               setQaNotice(
                 started
-                  ? "WebGL loss requested; the simple habitat should replace the canvas."
+                  ? "WebGL loss requested; the habitat board should replace the canvas."
                   : "This browser did not expose the WebGL context-loss test.",
               );
             }}

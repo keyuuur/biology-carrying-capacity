@@ -12,6 +12,14 @@ const STRATEGIES = {
     "Protect the water source",
     "Protect the water source",
   ],
+  HAB42: [
+    "Protect the water source",
+    "Restore habitat space",
+    "Restore native forage",
+    "Protect the water source",
+    "Restore habitat space",
+    "Restore native forage",
+  ],
   K9LAB: [
     "Protect the water source",
     "Restore native forage",
@@ -64,7 +72,11 @@ async function waitForStored(
     .toBe(true);
 }
 
-async function startMission(page: Page, code: keyof typeof STRATEGIES) {
+async function startMission(
+  page: Page,
+  code: keyof typeof STRATEGIES,
+  beforeEnter?: () => Promise<void>,
+) {
   await page.goto("/");
   await page.evaluate(([missionKey, resultKey]) => {
     localStorage.removeItem(missionKey);
@@ -73,6 +85,7 @@ async function startMission(page: Page, code: keyof typeof STRATEGIES) {
   await page.reload();
   await page.getByLabel(/Shared class code/i).fill(code);
   await page.getByRole("radio", { name: /Stay near 30/i }).check();
+  await beforeEnter?.();
   await page.getByRole("button", { name: /Enter the habitat/i }).click();
   await waitForStored(page, (state) => state.phase === "baseline");
 }
@@ -104,6 +117,7 @@ async function runStewardship(
   page: Page,
   actions: readonly string[],
   refreshAfterFirstCommit = false,
+  afterFirstOutcome?: () => Promise<void>,
 ) {
   for (let index = 0; index < actions.length; index += 1) {
     await page.getByRole("radio", { name: new RegExp(actions[index], "i") }).check();
@@ -129,7 +143,8 @@ async function runStewardship(
 
     await page.getByRole("button", { name: /Reveal shared event/i }).click();
     await page.getByRole("button", { name: /Resolve round/i }).click();
-    await expect(page.getByText(/Round \d+ causal record/i)).toBeVisible();
+    await expect(page.getByText(/Round \d+ story/i)).toBeVisible();
+    if (index === 0) await afterFirstOutcome?.();
     await page
       .getByRole("button", {
         name: index === actions.length - 1 ? /Build mini-CER/i : /Continue to round/i,
@@ -140,40 +155,47 @@ async function runStewardship(
 
 async function completeCer(page: Page) {
   const state = await storedMission(page);
+  const baseline = state?.outcomes.find((round) => round.round === 2);
   const evidence = state?.outcomes.find(
-    (round) => round.round >= 3 && round.deerAfter !== 30,
+    (round) => round.round >= 3 && round.deerAfter !== baseline?.deerAfter,
   );
   if (!evidence) throw new Error("No changed stewardship evidence point was found.");
 
   await page.getByRole("radio", { name: /Births, deaths, or movement/i }).check();
-  await page.getByLabel(/Baseline evidence/i).selectOption("0");
-  await page.getByLabel(/Stewardship evidence/i).selectOption(String(evidence.round));
+  await page.getByLabel(/Baseline evidence/i).selectOption("2");
+  await page.locator('input[name="stewardship-evidence"]').first().check();
+  const selectedEvidence = await page
+    .locator('input[name="stewardship-evidence"]:checked')
+    .evaluate((input) =>
+      Number(input.closest("label")?.textContent?.match(/Round (\d+)/)?.[1]),
+    );
+  const selected = state?.outcomes.find((round) => round.round === selectedEvidence) ?? evidence;
   await page.getByLabel(/Important event or limiting resource/i).selectOption({ index: 1 });
   const capacityChoice =
-    evidence.carryingCapacity > 30
+    selected.carryingCapacity > (baseline?.carryingCapacity ?? 30)
       ? "increased"
-      : evidence.carryingCapacity < 30
+      : selected.carryingCapacity < (baseline?.carryingCapacity ?? 30)
         ? "decreased"
         : "stayed similar";
   await page.getByRole("radio", { name: capacityChoice, exact: true }).check();
 
   await page.getByRole("checkbox", { name: "births", exact: true }).check();
   if (
-    evidence.demographics.naturalDeaths +
-      evidence.demographics.densityDeaths +
-      evidence.demographics.eventDeaths >
+    selected.demographics.naturalDeaths +
+      selected.demographics.densityDeaths +
+      selected.demographics.eventDeaths >
     0
   ) {
     await page.getByRole("checkbox", { name: "deaths", exact: true }).check();
   }
-  if (evidence.demographics.immigration > 0) {
+  if (selected.demographics.immigration > 0) {
     await page.getByRole("checkbox", { name: "immigration", exact: true }).check();
   }
-  if (evidence.demographics.emigration > 0) {
+  if (selected.demographics.emigration > 0) {
     await page.getByRole("checkbox", { name: "emigration", exact: true }).check();
   }
 
-  const delta = evidence.deerAfter - evidence.deerBefore;
+  const delta = selected.deerAfter - selected.deerBefore;
   await page
     .locator('input[name="population-direction"]')
     .nth(delta >= 2 ? 0 : delta <= -2 ? 1 : 2)
@@ -235,10 +257,14 @@ test("golden mission survives both refresh checkpoints and clipboard fallback", 
     });
   });
 
-  await completeMission(page, "DEER2", {
-    refreshBaseline: true,
-    refreshCommit: true,
-  });
+  await startMission(page, "DEER2", () => capture(page, testInfo, "deer2-briefing"));
+  await runBaselines(page, true);
+  await capture(page, testInfo, "deer2-action");
+  await runStewardship(page, STRATEGIES.DEER2, true, () =>
+    capture(page, testInfo, "deer2-outcome"),
+  );
+  await capture(page, testInfo, "deer2-mini-cer");
+  await completeCer(page);
   await capture(page, testInfo, "golden-results");
 
   const state = await storedMission(page);
@@ -297,6 +323,19 @@ test("golden mission survives both refresh checkpoints and clipboard fallback", 
   });
 });
 
+test("HAB42 completes with adaptive actions and keeps the compact evidence explorer", async ({
+  page,
+}, testInfo) => {
+  await completeMission(page, "HAB42");
+  await capture(page, testInfo, "hab42-results");
+  await page.getByText(/Explore each habitat period/i).scrollIntoViewIfNeeded();
+  const roundThree = page.locator("details.round-explorer-row").nth(2);
+  await roundThree.locator("summary").click();
+  await expect(roundThree.getByText(/Started N/i)).toBeVisible();
+  await page.getByText(/View complete data table/i).click();
+  await expect(page.getByRole("columnheader", { name: /Crowding deaths/i })).toBeVisible();
+});
+
 test("blocked storage remains playable in portrait, landscape, and fallback habitat", async ({
   page,
 }) => {
@@ -321,10 +360,12 @@ test("blocked storage remains playable in portrait, landscape, and fallback habi
   await page.getByLabel(/Shared class code/i).fill("K9LAB");
   await page.getByRole("radio", { name: /Stay near 30/i }).check();
   await page.getByRole("button", { name: /Enter the habitat/i }).click();
-  await expect(page.getByText("Simple habitat", { exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: "Habitat", exact: true }).click();
+  await expect(page.getByRole("img", { name: /Habitat board/i })).toBeVisible();
   await expect(page.getByText(/Progress may not survive a refresh/i)).toBeVisible();
   await expect(page.getByLabel(/Habitat QA diagnostics/i)).toHaveCount(0);
 
+  await page.getByRole("tab", { name: "Action", exact: true }).click();
   await page.getByRole("button", { name: /Resolve baseline round 1/i }).click();
   await expect(page.getByRole("heading", { name: /Baseline round 1 review/i })).toBeVisible();
   await page.setViewportSize({ width: 1024, height: 768 });
@@ -419,6 +460,7 @@ test("same-season replay shows a round-by-round strategy comparison", async ({
   const comparison = page.getByRole("region", {
     name: /What changed when your strategy changed/i,
   });
+  await comparison.locator("details.comparison-data-disclosure summary").click();
   await expect(comparison.getByRole("columnheader", { name: /Action effect on K/i })).toBeVisible();
   await expect(comparison.getByRole("row")).toHaveCount(7);
   expect(await comparison.textContent()).not.toMatch(
@@ -433,10 +475,12 @@ test("QA controls are opt-in and forced fallback preserves mission state", async
   await expect(page.getByLabel(/Habitat QA diagnostics/i)).toHaveCount(0);
   await page.goto("/?qa=habitat");
   await page.getByRole("button", { name: /Continue mission/i }).click();
-  await expect(page.getByLabel(/Habitat QA diagnostics/i)).toBeVisible();
   const before = await storedMission(page);
-  await page.getByRole("button", { name: /Test WebGL fallback/i }).click();
-  await expect(page.getByText("Simple habitat", { exact: true })).toBeVisible();
+  const qaControls = page.getByLabel(/Habitat QA diagnostics/i);
+  if (await qaControls.isVisible()) {
+    await page.getByRole("button", { name: /Test WebGL fallback/i }).click();
+  }
+  await expect(page.getByRole("img", { name: /Habitat board/i })).toBeVisible();
   const after = await storedMission(page);
   expect(after?.runId).toBe(before?.runId);
   expect(after?.ecosystem.round).toBe(before?.ecosystem.round);

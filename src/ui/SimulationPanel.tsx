@@ -1,7 +1,7 @@
-import { useState, type Dispatch } from "react";
+import { useEffect, useState, type Dispatch } from "react";
 import { buildGraphPoints } from "../app/graphData";
 import type { MissionAction, MissionState } from "../app/missionState";
-import type { HabitatAssetStatus, ResourceLevel } from "../game/habitatScene";
+import type { ResourceLevel } from "../game/habitatScene";
 import {
   calculateActionImpact,
   calculateCapacity,
@@ -36,20 +36,18 @@ function formatFactors(factors: readonly ResourceKey[]) {
     .join(" and ");
 }
 
-export function SimulationPanel({
-  state,
-  dispatch,
-  assetStatus,
-  onAssetStatus,
-}: {
+function shortPredictionLabel(prediction: PopulationPrediction) {
+  return PREDICTIONS.find((item) => item.id === prediction)?.label.split(" by")[0]
+    .replace("Change", "Stay near K") ?? prediction;
+}
+
+type WorkspaceView = "habitat" | "graph" | "action";
+
+export function SimulationPanel({ state, dispatch }: {
   state: MissionState;
   dispatch: Dispatch<MissionAction>;
-  assetStatus: HabitatAssetStatus;
-  onAssetStatus: (status: HabitatAssetStatus) => void;
 }) {
-  const [evidenceTab, setEvidenceTab] = useState<"habitat" | "graph">(
-    "habitat",
-  );
+  const [workspaceView, setWorkspaceView] = useState<WorkspaceView>("action");
   const current = calculateCapacity(
     state.ecosystem.baseResources,
     state.ecosystem.modifiers,
@@ -89,6 +87,23 @@ export function SimulationPanel({
       ? "walk"
       : "idle";
 
+  useEffect(() => {
+    setWorkspaceView("action");
+  }, [
+    state.phase,
+    state.ecosystem.round,
+    state.baselineStep,
+    state.stewardshipStep,
+  ]);
+
+  const shortPrompt = isBaseline
+    ? baselineReview
+      ? "Use the evidence to explain how a stable population still changes."
+      : "Keep conditions unchanged, then resolve the round."
+    : showingResolvedOutcome
+      ? "Read the round story, then continue when you are ready."
+      : "Choose one habitat action and predict before the event is shown.";
+
   return (
     <main className="game-shell">
       <header className="mission-header">
@@ -103,24 +118,15 @@ export function SimulationPanel({
                 ? `Stewardship round ${workspaceRound} outcome`
                 : `Stewardship round ${workspaceRound}`}
           </h1>
-          <p>
-            {isBaseline
-              ? baselineReview
-                ? "Inspect carrying capacity, the limiting resource, births, and deaths before continuing."
-                : "Keep every condition unchanged and observe births and deaths."
-              : showingResolvedOutcome
-                ? "Review this round's resolved resources, carrying capacity, and demographic record before continuing."
-                : "Inspect the evidence, protect one resource, then predict before the event is revealed."}
-          </p>
+          <p>{shortPrompt}</p>
+          <small className="season-disclosure">
+            Season {state.seed?.classCode ?? "not entered"}
+          </small>
         </div>
         <div className="status-strip" aria-label="Current mission status">
           <span>
-            <small>Code</small>
-            <strong>{state.seed?.classCode}</strong>
-          </span>
-          <span>
             <small>Round</small>
-            <strong>{state.ecosystem.round}/8</strong>
+            <strong>{workspaceRound}/8</strong>
           </span>
           <span>
             <small>Population N</small>
@@ -141,28 +147,36 @@ export function SimulationPanel({
         </div>
       </header>
 
-      <div className="evidence-tabs" role="tablist" aria-label="Evidence view">
+      <div className="evidence-tabs" role="tablist" aria-label="Round workspace view">
         <button
           type="button"
           role="tab"
-          aria-selected={evidenceTab === "habitat"}
-          onClick={() => setEvidenceTab("habitat")}
+          aria-selected={workspaceView === "habitat"}
+          onClick={() => setWorkspaceView("habitat")}
         >
           Habitat
         </button>
         <button
           type="button"
           role="tab"
-          aria-selected={evidenceTab === "graph"}
-          onClick={() => setEvidenceTab("graph")}
+          aria-selected={workspaceView === "graph"}
+          onClick={() => setWorkspaceView("graph")}
         >
           Graph
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={workspaceView === "action"}
+          onClick={() => setWorkspaceView("action")}
+        >
+          {showingResolvedOutcome ? "Outcome" : "Action"}
         </button>
       </div>
 
       <section className="round-workspace">
         <section
-          className={`habitat-pane ${evidenceTab === "habitat" ? "is-tab-visible" : ""}`}
+          className={`habitat-pane ${workspaceView === "habitat" ? "is-tab-visible" : ""}`}
         >
           <div className="habitat-stage">
             <HabitatViewport
@@ -177,21 +191,7 @@ export function SimulationPanel({
                 capacityRevealed ? resourceLevel(displayEffective.space) : "medium"
               }
               activity={activity}
-              onAssetStatus={onAssetStatus}
             />
-            <div className="habitat-hud">
-              <strong>{state.ecosystem.deerPopulation} deer</strong>
-              <span>
-                Models are approximate; the graph and numbers are authoritative.
-              </span>
-              <span className={`asset-status asset-status--${assetStatus}`}>
-                {assetStatus === "ready"
-                  ? "3D habitat"
-                  : assetStatus === "fallback"
-                    ? "Simple habitat"
-                    : "Loading habitat"}
-              </span>
-            </div>
           </div>
           {capacityRevealed ? (
             <ResourceStrip
@@ -208,7 +208,7 @@ export function SimulationPanel({
         </section>
 
         <section
-          className={`graph-pane ${evidenceTab === "graph" ? "is-tab-visible" : ""}`}
+          className={`graph-pane ${workspaceView === "graph" ? "is-tab-visible" : ""}`}
         >
           {capacityRevealed ? (
             <PopulationGraph points={points} />
@@ -228,7 +228,10 @@ export function SimulationPanel({
           </aside>
         </section>
 
-        <section className="decision-rail" aria-live="polite">
+        <section
+          className={`decision-rail ${workspaceView === "action" ? "is-tab-visible" : ""}`}
+          aria-live="polite"
+        >
           {isBaseline ? (
             <BaselineControls state={state} dispatch={dispatch} />
           ) : (
@@ -241,7 +244,7 @@ export function SimulationPanel({
         </section>
       </section>
 
-      {lastOutcome ? (
+      {lastOutcome && (baselineReview || showingResolvedOutcome) ? (
         <OutcomeSummary
           outcome={lastOutcome}
           prediction={
@@ -339,8 +342,10 @@ function StewardshipControls({
                 />
                 <span>
                   <strong>{action.title}</strong>
-                  <small>{action.description}</small>
-                  <em>{disabled ? "Maximum reached" : action.tradeoff}</em>
+                  <small>
+                    {action.resource === "space" ? "Habitat space" : action.resource} +5 capacity
+                  </small>
+                  {disabled ? <em>Maximum reached</em> : null}
                 </span>
               </label>
             );
@@ -361,7 +366,9 @@ function StewardshipControls({
                   })
                 }
               />
-              <span>{prediction.label}</span>
+              <span aria-label={prediction.label}>
+                {shortPredictionLabel(prediction.id)}
+              </span>
             </label>
           ))}
         </fieldset>
@@ -400,8 +407,7 @@ function StewardshipControls({
             <div>
               <dt>Prediction</dt>
               <dd>
-                {PREDICTIONS.find((item) => item.id === decision.prediction)
-                  ?.label ?? decision.prediction}
+                {shortPredictionLabel(decision.prediction)}
               </dd>
             </div>
           </dl>
@@ -503,7 +509,65 @@ function OutcomeSummary({
           {outcome.carryingCapacity}
         </h2>
       </div>
-      <dl className="demographic-grid">
+      <section className="round-story">
+        <p className="eyebrow">Round {outcome.round} story</p>
+        <h3>
+          N {outcome.deerBefore} to {outcome.deerAfter}; K{" "}
+          {startingCapacity.carryingCapacity} to {outcome.carryingCapacity}
+        </h3>
+        <dl className="round-story-facts">
+          <div>
+            <dt>Prediction</dt>
+            <dd>
+              {prediction === actual
+                ? "Matched"
+                : `Actual: ${shortPredictionLabel(actual)}`}
+            </dd>
+          </div>
+          <div>
+            <dt>Action</dt>
+            <dd>{action?.title ?? "No action"}</dd>
+          </div>
+          <div>
+            <dt>Event</dt>
+            <dd>{event?.title ?? "No event"}</dd>
+          </div>
+        </dl>
+        <p className="round-story-sentence">
+          {event ? `${event.title} occurred. ` : "No event occurred. "}
+          {formatFactors(outcome.limitingFactors)} set K at {outcome.carryingCapacity};{" "}
+          {outcome.demographics.births} births and {totalDeaths} deaths changed N to{" "}
+          {outcome.deerAfter}.
+        </p>
+        <details>
+          <summary>Why did K change?</summary>
+          <p>
+            {actionImpact
+              ? `${action?.title} changed ${formatFactors([actionImpact.resource])} from ${actionImpact.baseResourceBefore} to ${actionImpact.baseResourceAfter}, changing K by ${actionImpact.carryingCapacityDelta >= 0 ? "+" : ""}${actionImpact.carryingCapacityDelta} under this event.`
+              : "No stewardship action changed a base resource this round."}{" "}
+            {event?.effectLabel ?? "The controlled baseline had no event effect."}
+          </p>
+        </details>
+        <details>
+          <summary>Why did N change?</summary>
+          <p>
+            {outcome.demographics.births} births, {outcome.demographics.naturalDeaths} natural deaths,
+            and {outcome.demographics.densityDeaths} crowding deaths were resolved.
+            {outcome.demographics.eventDeaths
+              ? ` The event added ${outcome.demographics.eventDeaths} deaths.`
+              : ""}
+            {outcome.demographics.immigration
+              ? ` Immigration added ${outcome.demographics.immigration} deer.`
+              : ""}
+            {outcome.demographics.emigration
+              ? ` Emigration removed ${outcome.demographics.emigration} deer.`
+              : ""}
+          </p>
+        </details>
+      </section>
+      <details className="complete-round-record">
+        <summary>View complete round record</summary>
+        <dl className="demographic-grid">
         <div>
           <dt>Starting N</dt>
           <dd>{outcome.deerBefore}</dd>
@@ -617,6 +681,7 @@ function OutcomeSummary({
           : ""}{" "}
         produced N = {outcome.deerAfter}.
       </p>
+      </details>
     </aside>
   );
 }

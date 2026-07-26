@@ -1,5 +1,4 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import type { HabitatAssetStatus } from "../game/habitatScene";
 import { validateMiniCer } from "../learning/miniCer";
 import { calculateResilience } from "../learning/resilience";
 import {
@@ -34,7 +33,6 @@ export function App() {
   const [storageNotice, setStorageNotice] = useState(() =>
     mergeStorageNotices(boot.notice, bootResult.notice),
   );
-  const [assetStatus, setAssetStatus] = useState<HabitatAssetStatus>("loading");
   const [comparisonResult, setComparisonResult] =
     useState<AnonymousResult | null>(() => {
       if (
@@ -170,12 +168,7 @@ export function App() {
             />
           ) : null}
           {state.phase === "baseline" || state.phase === "stewardship" ? (
-            <SimulationPanel
-              state={state}
-              dispatch={dispatch}
-              assetStatus={assetStatus}
-              onAssetStatus={setAssetStatus}
-            />
+            <SimulationPanel state={state} dispatch={dispatch} />
           ) : null}
           {state.phase === "mini-cer" ? (
             <CerPanel state={state} dispatch={dispatch} />

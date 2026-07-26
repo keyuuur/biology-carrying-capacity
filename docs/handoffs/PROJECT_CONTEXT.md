@@ -30,6 +30,20 @@ season.
 - The mini-CER checks structured consistency, offers one revision or a
   non-punitive finish route, and never auto-grades prose.
 - The unstructured sandbox was removed. Replay is the supported comparison path.
+- On screens 900 px wide or narrower, the round workspace has explicit Habitat,
+  Graph, and Action views. Action is the default while a choice or control is
+  required, then becomes Outcome after resolution; desktop keeps the three
+  evidence regions visible together.
+- The semantic 2D habitat evidence board is the initial and fully supported
+  habitat view. It is derived from visual state only and uses local inline SVG.
+  Three.js is a student-requested enhancement and a failure returns to the board
+  without affecting the mission.
+- Round stories and results lead with the causal conclusion and next action.
+  Exact accounting, resilience dimensions, full tables, and replay comparison
+  remain available through disclosures rather than being removed.
+- New mini-CERs begin with baseline round 2. Claim-first evidence cards offer
+  only stewardship rounds that visibly support the selected claim; saved valid
+  baseline selections remain valid. Derived scaffolds are not persisted.
 
 ## Science guardrails
 

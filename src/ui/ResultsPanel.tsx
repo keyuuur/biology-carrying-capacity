@@ -13,6 +13,7 @@ import {
   calculateActionImpact,
   classifyPopulationChange,
 } from "../simulation/carryingCapacityModel";
+import type { RoundOutcome } from "../simulation/types";
 import { PopulationGraph } from "./PopulationGraph";
 
 const STATUS_LABELS = {
@@ -78,14 +79,14 @@ export function ResultsPanel({
     <main className="results-shell">
       <header className="results-hero">
         <p className="eyebrow">
-          Mission complete · class code {state.seed?.classCode}
+          Mission complete - class code {state.seed?.classCode}
         </p>
         <h1 tabIndex={-1}>{OVERALL_LABELS[resilience.overall]}</h1>
         <p>
-          Your four-part profile describes balance, habitat foundation, shock
-          recovery, and evidence use. It is not a score or ranking.
+          A qualitative resilience profile, not a score or ranking. Your exact
+          evidence is available below.
         </p>
-        <div className="result-stat-row">
+        <div className="result-stat-row" aria-label="Final mission values">
           <div>
             <span>Final population N</span>
             <strong>{final?.deerAfter}</strong>
@@ -105,126 +106,53 @@ export function ResultsPanel({
         </div>
       </header>
 
-      <section className="resilience-grid" aria-label="Resilience profile">
-        {resilience.dimensions.map((dimension) => (
-          <article
-            className={`profile-card profile-card--${dimension.status}`}
-            key={dimension.id}
-          >
-            <span>{STATUS_LABELS[dimension.status]}</span>
-            <h2>{dimension.title}</h2>
-            <p>{dimension.detail}</p>
-          </article>
-        ))}
-      </section>
-
-      <section className="results-grid">
+      <section className="results-primary-grid" aria-label="Mission evidence">
         <PopulationGraph
           points={buildGraphPoints(state.outcomes)}
           title="Completed N and K graph"
         />
-        <article className="report-card">
-          <p className="eyebrow">Your mini-CER</p>
-          <h2>
-            {state.cer.claimId ? CLAIM_LABELS[state.cer.claimId] : "Claim"}
-          </h2>
-          <p>{state.cer.explanation}</p>
-          <dl>
-            <div>
-              <dt>Evidence</dt>
-              <dd>
-                {formatEvidence(state, state.cer.baselineRound)} and{" "}
-                {formatEvidence(state, state.cer.stewardshipRound)}
-              </dd>
-            </div>
-            <div>
-              <dt>Driver</dt>
-              <dd>{state.cer.driver?.replaceAll("-", " ")}</dd>
-            </div>
-            <div>
-              <dt>Capacity</dt>
-              <dd>{state.cer.capacityDirection?.replaceAll("-", " ")}</dd>
-            </div>
-            <div>
-              <dt>Processes</dt>
-              <dd>{state.cer.processes.join(", ")}</dd>
-            </div>
-            <div>
-              <dt>Population response</dt>
-              <dd>{state.cer.populationDirection?.replaceAll("-", " ")}</dd>
-            </div>
-          </dl>
-          <p className="micro-note">
-            The app checked completion and structured consistency only. It did
-            not grade your prose scientifically.
-          </p>
-        </article>
+        <MiniCerSummary state={state} />
       </section>
 
-      <section className="timeline panel">
-        <div>
-          <p className="eyebrow">Round-by-round evidence</p>
-          <h2>Stewardship and demographic timeline</h2>
-        </div>
-        <div className="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Round</th>
-                <th>Action</th>
-                <th>Prediction / actual</th>
-                <th>Event</th>
-                <th>Effective resources</th>
-                <th>Action effect on K</th>
-                <th>K</th>
-                <th>Births</th>
-                <th>Deaths</th>
-                <th>Immigration</th>
-                <th>Emigration</th>
-                <th>N after</th>
-              </tr>
-            </thead>
-            <tbody>
-              {state.outcomes.map((round) => (
-                <tr key={round.round}>
-                  <td>{round.round}</td>
-                  <td>
-                    {round.decision
-                      ? STEWARDSHIP_ACTIONS[round.decision.actionId].title
-                      : "Baseline"}
-                  </td>
-                  <td>
-                    {round.decision
-                      ? `${round.decision.prediction.replaceAll("-", " ")} / ${classifyPopulationChange(round.deerBefore, round.deerAfter).replaceAll("-", " ")}`
-                      : "No prediction / remain stable"}
-                  </td>
-                  <td>
-                    {round.eventId
-                      ? HABITAT_EVENTS[round.eventId].title
-                      : "None"}
-                  </td>
-                  <td>
-                    F {round.effectiveResources.food} · W{" "}
-                    {round.effectiveResources.water} · S{" "}
-                    {round.effectiveResources.space}
-                  </td>
-                  <td>{formatActionKImpact(round)}</td>
-                  <td>{round.carryingCapacity}</td>
-                  <td>{round.demographics.births}</td>
-                  <td>
-                    {round.demographics.naturalDeaths +
-                      round.demographics.densityDeaths +
-                      round.demographics.eventDeaths}
-                  </td>
-                  <td>{round.demographics.immigration}</td>
-                  <td>{round.demographics.emigration}</td>
-                  <td>{round.deerAfter}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <div className="results-actions results-actions--primary">
+        <button type="button" className="secondary-button" onClick={copyReport}>
+          Copy anonymous report
+        </button>
+        <button type="button" className="secondary-button" onClick={onReplay}>
+          Replay this class season
+        </button>
+        <button type="button" className="primary-button" onClick={onNewCode}>
+          Enter another class code
+        </button>
+      </div>
+      {copyStatus ? (
+        <p className="copy-status" role="status">
+          {copyStatus}
+        </p>
+      ) : null}
+
+      <details className="resilience-disclosure panel">
+        <summary>
+          <span>Explore your four resilience dimensions</span>
+          <span className="resilience-disclosure-summary">
+            {summarizeDimensions(resilience.dimensions)}
+          </span>
+        </summary>
+        <section className="resilience-grid" aria-label="Resilience profile">
+          {resilience.dimensions.map((dimension) => (
+            <article
+              className={`profile-card profile-card--${dimension.status}`}
+              key={dimension.id}
+            >
+              <span>{STATUS_LABELS[dimension.status]}</span>
+              <h2>{dimension.title}</h2>
+              <p>{dimension.detail}</p>
+            </article>
+          ))}
+        </section>
+      </details>
+
+      <RoundExplorer outcomes={state.outcomes} />
 
       <aside className="science-guardrail">
         <strong>Model guardrail</strong>
@@ -241,22 +169,6 @@ export function ResultsPanel({
         <ComparisonPanel previous={previousResult} current={result} />
       ) : null}
 
-      <div className="results-actions">
-        <button type="button" className="secondary-button" onClick={copyReport}>
-          Copy anonymous report
-        </button>
-        <button type="button" className="secondary-button" onClick={onReplay}>
-          Replay this class season
-        </button>
-        <button type="button" className="primary-button" onClick={onNewCode}>
-          Enter another class code
-        </button>
-      </div>
-      {copyStatus ? (
-        <p className="copy-status" role="status">
-          {copyStatus}
-        </p>
-      ) : null}
       {showManualReport ? (
         <section className="manual-report panel" aria-labelledby="manual-report-title">
           <h2 id="manual-report-title">Anonymous report text</h2>
@@ -288,7 +200,7 @@ export function ResultsPanel({
           </button>
         ) : (
           <>
-            <span>This removes this device’s saved mission and report.</span>
+            <span>This removes this device's saved mission and report.</span>
             <button type="button" onClick={onClear}>
               Confirm clear
             </button>
@@ -299,6 +211,176 @@ export function ResultsPanel({
         )}
       </div>
     </main>
+  );
+}
+
+function MiniCerSummary({ state }: { state: MissionState }) {
+  return (
+    <article className="report-card mini-cer-summary">
+      <p className="eyebrow">Your mini-CER</p>
+      <h2>{state.cer.claimId ? CLAIM_LABELS[state.cer.claimId] : "Claim"}</h2>
+      <p>{state.cer.explanation}</p>
+      <dl>
+        <div>
+          <dt>Evidence</dt>
+          <dd>
+            {formatEvidence(state, state.cer.baselineRound)} and{" "}
+            {formatEvidence(state, state.cer.stewardshipRound)}
+          </dd>
+        </div>
+        <div>
+          <dt>Driver</dt>
+          <dd>{formatIdentifier(state.cer.driver)}</dd>
+        </div>
+        <div>
+          <dt>Capacity</dt>
+          <dd>{formatIdentifier(state.cer.capacityDirection)}</dd>
+        </div>
+        <div>
+          <dt>Processes</dt>
+          <dd>{state.cer.processes.length ? state.cer.processes.join(", ") : "None"}</dd>
+        </div>
+        <div>
+          <dt>Population response</dt>
+          <dd>{formatIdentifier(state.cer.populationDirection)}</dd>
+        </div>
+      </dl>
+      <p className="micro-note">
+        The app checked completion and structured consistency only. It did not
+        grade your prose scientifically.
+      </p>
+    </article>
+  );
+}
+
+function RoundExplorer({ outcomes }: { outcomes: RoundOutcome[] }) {
+  return (
+    <section className="round-explorer panel" aria-labelledby="round-explorer-title">
+      <div>
+        <p className="eyebrow">Round-by-round evidence</p>
+        <h2 id="round-explorer-title">Explore each habitat period</h2>
+        <p>Open a round to see its choice, event, resources, and accounting.</p>
+      </div>
+      <div className="round-explorer-list">
+        {outcomes.map((round) => (
+          <details className="round-explorer-row" key={round.round}>
+            <summary>
+              <span>Round {round.round}</span>
+              <span>{round.eventId ? HABITAT_EVENTS[round.eventId].title : "Baseline"}</span>
+              <span>N {formatSignedChange(round.deerAfter - round.deerBefore)}</span>
+              <span>K {round.carryingCapacity}</span>
+            </summary>
+            <RoundDetail round={round} />
+          </details>
+        ))}
+      </div>
+      <details className="complete-data-disclosure">
+        <summary>View complete data table</summary>
+        <div className="table-scroll">
+          <table>
+            <caption>Complete stewardship and demographic record</caption>
+            <thead>
+              <tr>
+                <th>Round</th>
+                <th>Action</th>
+                <th>Prediction / actual</th>
+                <th>Event</th>
+                <th>Effective resources</th>
+                <th>Limiting factors</th>
+                <th>Action effect on K</th>
+                <th>K</th>
+                <th>N before</th>
+                <th>Births</th>
+                <th>Natural deaths</th>
+                <th>Crowding deaths</th>
+                <th>Event deaths</th>
+                <th>Immigration</th>
+                <th>Emigration</th>
+                <th>N after</th>
+              </tr>
+            </thead>
+            <tbody>
+              {outcomes.map((round) => (
+                <CompleteDataRow key={round.round} round={round} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </section>
+  );
+}
+
+function RoundDetail({ round }: { round: RoundOutcome }) {
+  const totalDeaths =
+    round.demographics.naturalDeaths +
+    round.demographics.densityDeaths +
+    round.demographics.eventDeaths;
+  return (
+    <div className="round-explorer-detail">
+      <dl>
+        <div>
+          <dt>Action</dt>
+          <dd>{formatAction(round)}</dd>
+        </div>
+        <div>
+          <dt>Prediction / actual</dt>
+          <dd>
+            {round.decision
+              ? `${formatIdentifier(round.decision.prediction)} / ${formatIdentifier(classifyPopulationChange(round.deerBefore, round.deerAfter))}`
+              : "No prediction / remain stable"}
+          </dd>
+        </div>
+        <div>
+          <dt>Effective resources</dt>
+          <dd>{formatResources(round)}</dd>
+        </div>
+        <div>
+          <dt>Action effect on K</dt>
+          <dd>{formatActionKImpact(round)}</dd>
+        </div>
+        <div>
+          <dt>Limiting factor</dt>
+          <dd>{round.limitingFactors.join(", ")}</dd>
+        </div>
+      </dl>
+      <p className="round-accounting">
+        Started N {round.deerBefore}. Births +{round.demographics.births}; natural
+        deaths -{round.demographics.naturalDeaths}; crowding deaths -
+        {round.demographics.densityDeaths}; event deaths -
+        {round.demographics.eventDeaths}; immigration +
+        {round.demographics.immigration}; emigration -
+        {round.demographics.emigration}. Ended N {round.deerAfter} with K {round.carryingCapacity}.
+        Total deaths: {totalDeaths}.
+      </p>
+    </div>
+  );
+}
+
+function CompleteDataRow({ round }: { round: RoundOutcome }) {
+  return (
+    <tr>
+      <td>{round.round}</td>
+      <td>{formatAction(round)}</td>
+      <td>
+        {round.decision
+          ? `${formatIdentifier(round.decision.prediction)} / ${formatIdentifier(classifyPopulationChange(round.deerBefore, round.deerAfter))}`
+          : "No prediction / remain stable"}
+      </td>
+      <td>{round.eventId ? HABITAT_EVENTS[round.eventId].title : "None"}</td>
+      <td>{formatResources(round)}</td>
+      <td>{round.limitingFactors.join(", ")}</td>
+      <td>{formatActionKImpact(round)}</td>
+      <td>{round.carryingCapacity}</td>
+      <td>{round.deerBefore}</td>
+      <td>{round.demographics.births}</td>
+      <td>{round.demographics.naturalDeaths}</td>
+      <td>{round.demographics.densityDeaths}</td>
+      <td>{round.demographics.eventDeaths}</td>
+      <td>{round.demographics.immigration}</td>
+      <td>{round.demographics.emigration}</td>
+      <td>{round.deerAfter}</td>
+    </tr>
   );
 }
 
@@ -313,12 +395,10 @@ function ComparisonPanel({
   const currentFinal = current.rounds.at(-1);
   const previousStewardship = previous.rounds.filter((round) => round.round >= 3);
   const currentStewardship = current.rounds.filter((round) => round.round >= 3);
-  const changedActions = current.rounds
-    .filter((round) => round.round >= 3)
-    .filter((round, index) => {
-      const prior = previous.rounds.filter((item) => item.round >= 3)[index];
-      return prior?.decision?.actionId !== round.decision?.actionId;
-    }).length;
+  const changedActions = currentStewardship.filter((round, index) => {
+    const prior = previousStewardship[index];
+    return prior?.decision?.actionId !== round.decision?.actionId;
+  }).length;
   return (
     <section
       className="comparison-panel panel"
@@ -354,61 +434,50 @@ function ComparisonPanel({
           <strong>{OVERALL_LABELS[current.resilience.overall]}</strong>
         </span>
       </div>
-      <div className="table-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>Round</th>
-              <th>Previous / current action</th>
-              <th>Previous / current prediction</th>
-              <th>Actual direction</th>
-              <th>Action effect on K</th>
-              <th>Previous / current K</th>
-              <th>Previous / current N</th>
-            </tr>
-          </thead>
-          <tbody>
-            {currentStewardship.map((round, index) => {
-              const prior = previousStewardship[index];
-              return (
-                <tr key={round.round}>
-                  <td>{round.round}</td>
-                  <td>
-                    {formatAction(prior)} / {formatAction(round)}
-                  </td>
-                  <td>
-                    {prior?.decision?.prediction.replaceAll("-", " ") ?? "—"} /{" "}
-                    {round.decision?.prediction.replaceAll("-", " ") ?? "—"}
-                  </td>
-                  <td>
-                    {prior
-                      ? classifyPopulationChange(
-                          prior.deerBefore,
-                          prior.deerAfter,
-                        ).replaceAll("-", " ")
-                      : "—"}{" "}
-                    /{" "}
-                    {classifyPopulationChange(
-                      round.deerBefore,
-                      round.deerAfter,
-                    ).replaceAll("-", " ")}
-                  </td>
-                  <td>
-                    {prior ? formatActionKImpact(prior) : "—"} /{" "}
-                    {formatActionKImpact(round)}
-                  </td>
-                  <td>
-                    {prior?.carryingCapacity ?? "—"} / {round.carryingCapacity}
-                  </td>
-                  <td>
-                    {prior?.deerAfter ?? "—"} / {round.deerAfter}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <details className="comparison-data-disclosure">
+        <summary>View round-by-round comparison</summary>
+        <div className="table-scroll">
+          <table>
+            <caption>Previous and current strategy comparison</caption>
+            <thead>
+              <tr>
+                <th>Round</th>
+                <th>Previous / current action</th>
+                <th>Prediction / actual direction</th>
+                <th>Action effect on K</th>
+                <th>Previous / current K</th>
+                <th>Previous / current N</th>
+              </tr>
+            </thead>
+            <tbody>
+              {currentStewardship.map((round, index) => {
+                const prior = previousStewardship[index];
+                return (
+                  <tr key={round.round}>
+                    <td>{round.round}</td>
+                    <td>
+                      {formatAction(prior)} / {formatAction(round)}
+                    </td>
+                    <td>
+                      {formatPredictionAndActual(prior)} / {formatPredictionAndActual(round)}
+                    </td>
+                    <td>
+                      {prior ? formatActionKImpact(prior) : "None"} /{" "}
+                      {formatActionKImpact(round)}
+                    </td>
+                    <td>
+                      {prior?.carryingCapacity ?? "-"} / {round.carryingCapacity}
+                    </td>
+                    <td>
+                      {prior?.deerAfter ?? "-"} / {round.deerAfter}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </details>
     </section>
   );
 }
@@ -421,15 +490,50 @@ function formatEvidence(state: MissionState, roundNumber: number | null) {
     : "Evidence not selected";
 }
 
-function formatAction(round: AnonymousResult["rounds"][number] | undefined) {
+function formatAction(round: RoundOutcome | undefined) {
   return round?.decision
     ? STEWARDSHIP_ACTIONS[round.decision.actionId].title
-    : "—";
+    : "Baseline";
 }
 
-function formatActionKImpact(round: AnonymousResult["rounds"][number]) {
+function formatActionKImpact(round: RoundOutcome) {
   const impact = calculateActionImpact(round);
   return impact
-    ? `${impact.carryingCapacityWithoutAction} → ${impact.carryingCapacityWithAction} (${impact.carryingCapacityDelta >= 0 ? "+" : ""}${impact.carryingCapacityDelta})`
+    ? `${impact.carryingCapacityWithoutAction} -> ${impact.carryingCapacityWithAction} (${impact.carryingCapacityDelta >= 0 ? "+" : ""}${impact.carryingCapacityDelta})`
     : "None";
+}
+
+function formatResources(round: RoundOutcome) {
+  return `Food ${round.effectiveResources.food}; water ${round.effectiveResources.water}; space ${round.effectiveResources.space}`;
+}
+
+function formatIdentifier(value: string | null) {
+  return value?.replaceAll("-", " ") ?? "Not selected";
+}
+
+function formatPredictionAndActual(round: RoundOutcome | undefined) {
+  if (!round) return "-";
+  const actual = formatIdentifier(
+    classifyPopulationChange(round.deerBefore, round.deerAfter),
+  );
+  return round.decision
+    ? `${formatIdentifier(round.decision.prediction)}; ${actual}`
+    : actual;
+}
+
+function formatSignedChange(change: number) {
+  return `${change >= 0 ? "+" : ""}${change}`;
+}
+
+function summarizeDimensions(
+  dimensions: ReturnType<typeof calculateResilience>["dimensions"],
+) {
+  const counts = dimensions.reduce(
+    (summary, dimension) => ({
+      ...summary,
+      [dimension.status]: summary[dimension.status] + 1,
+    }),
+    { strong: 0, developing: 0, "needs-attention": 0 },
+  );
+  return `${counts.strong} Strong, ${counts.developing} Developing, ${counts["needs-attention"]} Needs attention`;
 }

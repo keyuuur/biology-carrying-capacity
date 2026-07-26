@@ -38,6 +38,24 @@ export interface MiniCerValidation {
   feedback: Partial<Record<MiniCerFeedbackField, string>>;
 }
 
+export interface CerEvidencePoint {
+  round: number;
+  deerPopulation: number;
+  carryingCapacity: number;
+  actualDirection: "increase" | "decrease" | "remain-stable";
+}
+
+export interface MiniCerScaffold {
+  baseline: CerEvidencePoint | null;
+  stewardship: RoundOutcome | null;
+  supportedEvidence: RoundOutcome[];
+  drivers: Array<ResourceKey | EventId>;
+  positiveProcesses: DemographicProcess[];
+  zeroProcesses: DemographicProcess[];
+  capacityDirection: CapacityDirection | null;
+  populationDirection: "increase" | "decrease" | "remain-stable" | null;
+}
+
 export const CLAIM_LABELS: Record<ClaimId, string> = {
   "capacity-changed": "Changing a limiting resource changed carrying capacity.",
   overshoot: "The deer population temporarily exceeded carrying capacity.",
@@ -72,6 +90,116 @@ export function getAvailableClaims(
     available.push("overshoot");
   }
   return available;
+}
+
+export function getCerEvidencePoint(
+  outcomes: readonly RoundOutcome[],
+  roundNumber: number | null,
+): CerEvidencePoint | null {
+  if (roundNumber === 0) {
+    return {
+      round: 0,
+      deerPopulation: 30,
+      carryingCapacity: 30,
+      actualDirection: "remain-stable",
+    };
+  }
+  const outcome = outcomes.find((round) => round.round === roundNumber);
+  return outcome
+    ? {
+        round: outcome.round,
+        deerPopulation: outcome.deerAfter,
+        carryingCapacity: outcome.carryingCapacity,
+        actualDirection: classifyPopulationChange(
+          outcome.deerBefore,
+          outcome.deerAfter,
+        ),
+      }
+    : null;
+}
+
+/** Returns only stewardship rounds that visibly support a chosen claim. */
+export function getSupportedStewardshipEvidence(
+  outcomes: readonly RoundOutcome[],
+  claimId: ClaimId | null,
+  baselineRound: number | null,
+): RoundOutcome[] {
+  const baseline = getCerEvidencePoint(outcomes, baselineRound ?? 2);
+  if (!baseline || !claimId) return [];
+  return outcomes.filter((round) => {
+    if (round.round < 3) return false;
+    if (claimId === "capacity-changed") {
+      return round.carryingCapacity !== baseline.carryingCapacity;
+    }
+    if (claimId === "overshoot") {
+      return round.deerAfter > round.carryingCapacity;
+    }
+    return round.deerAfter !== baseline.deerPopulation;
+  });
+}
+
+export function getPositiveProcesses(
+  outcome: RoundOutcome | null,
+): DemographicProcess[] {
+  if (!outcome) return [];
+  const processes: DemographicProcess[] = [];
+  if (outcome.demographics.births > 0) processes.push("births");
+  if (
+    outcome.demographics.naturalDeaths +
+      outcome.demographics.densityDeaths +
+      outcome.demographics.eventDeaths >
+    0
+  ) {
+    processes.push("deaths");
+  }
+  if (outcome.demographics.immigration > 0) processes.push("immigration");
+  if (outcome.demographics.emigration > 0) processes.push("emigration");
+  return processes;
+}
+
+export function getMiniCerScaffold(
+  outcomes: readonly RoundOutcome[],
+  draft: MiniCerDraft,
+): MiniCerScaffold {
+  const baseline = getCerEvidencePoint(outcomes, draft.baselineRound ?? 2);
+  const stewardship = outcomes.find(
+    (round) => round.round === draft.stewardshipRound,
+  ) ?? null;
+  const positiveProcesses = getPositiveProcesses(stewardship);
+  const allProcesses: DemographicProcess[] = [
+    "births",
+    "deaths",
+    "immigration",
+    "emigration",
+  ];
+  return {
+    baseline,
+    stewardship,
+    supportedEvidence: getSupportedStewardshipEvidence(
+      outcomes,
+      draft.claimId,
+      draft.baselineRound,
+    ),
+    drivers:
+      stewardship && draft.claimId
+        ? getCausalDrivers(stewardship, draft.claimId)
+        : [],
+    positiveProcesses,
+    zeroProcesses: allProcesses.filter(
+      (process) => !positiveProcesses.includes(process),
+    ),
+    capacityDirection:
+      baseline && stewardship
+        ? stewardship.carryingCapacity > baseline.carryingCapacity
+          ? "increased"
+          : stewardship.carryingCapacity < baseline.carryingCapacity
+            ? "decreased"
+            : "stayed-similar"
+        : null,
+    populationDirection: stewardship
+      ? classifyPopulationChange(stewardship.deerBefore, stewardship.deerAfter)
+      : null,
+  };
 }
 
 /**
@@ -169,12 +297,11 @@ export function validateMiniCer(
 
   const feedback: Partial<Record<MiniCerFeedbackField, string>> = {};
   const claimAvailable = getAvailableClaims(outcomes).includes(draft.claimId);
-  const claimMatchesEvidence =
-    draft.claimId === "capacity-changed"
-      ? stewardship.carryingCapacity !== baseline.carryingCapacity
-      : draft.claimId === "overshoot"
-        ? stewardship.deerAfter > stewardship.carryingCapacity
-        : stewardship.deerAfter !== baseline.deerAfter;
+  const claimMatchesEvidence = getSupportedStewardshipEvidence(
+    outcomes,
+    draft.claimId,
+    draft.baselineRound,
+  ).some((round) => round.round === stewardship.round);
   const evidenceValid = claimAvailable && claimMatchesEvidence;
   if (!evidenceValid) {
     feedback.claim =
@@ -197,22 +324,7 @@ export function validateMiniCer(
       "Choose a resource or event that actually changed K or the demographic accounting in this round.";
   }
 
-  const expectedProcesses = new Set<DemographicProcess>();
-  if (stewardship.demographics.births > 0) expectedProcesses.add("births");
-  if (
-    stewardship.demographics.naturalDeaths +
-      stewardship.demographics.densityDeaths +
-      stewardship.demographics.eventDeaths >
-    0
-  ) {
-    expectedProcesses.add("deaths");
-  }
-  if (stewardship.demographics.immigration > 0) {
-    expectedProcesses.add("immigration");
-  }
-  if (stewardship.demographics.emigration > 0) {
-    expectedProcesses.add("emigration");
-  }
+  const expectedProcesses = new Set(getPositiveProcesses(stewardship));
   const selectedProcesses = new Set(draft.processes);
   if (
     selectedProcesses.size !== expectedProcesses.size ||

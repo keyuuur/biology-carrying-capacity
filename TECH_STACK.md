@@ -5,7 +5,8 @@
 - Vite, React 19, and TypeScript 6
 - Pure TypeScript simulation and seeded-event engine
 - React DOM for the complete student workflow and accessibility semantics
-- Direct Three.js in a lazy optional chunk for derived habitat visuals
+- Local semantic 2D habitat board for first paint, with Direct Three.js in a
+  lazy student-requested chunk for derived habitat visuals
 - Vitest for domain, state, persistence, and result tests
 - Playwright for committed end-to-end Chromium regression coverage
 - Browser `localStorage` for anonymous on-device progress and the latest result
@@ -23,9 +24,10 @@ React owns mission phases, the locked choose/commit/reveal/resolve sequence,
 graph and exact-value evidence, mini-CER, resilience profile, replay, and
 versioned persistence.
 
-Three.js consumes only derived population and resource levels. It may render up
-to ten approximate deer markers, pause, reduce quality, or fail completely
-without changing the numerical mission.
+The 2D board and optional Three.js consume only derived population and resource
+levels. Three.js may render up to ten approximate deer markers, pause, reduce
+quality, or fail completely without changing the numerical mission; the board
+remains the supported fallback.
 
 ## Versions and storage
 
@@ -54,9 +56,10 @@ event stream.
 - Maximum visible deer markers: 10
 - Sustained performance below 30 FPS activates low-quality rendering
 
-The opt-in `?qa=habitat` device-check mode exposes measured FPS, current quality
-mode, a forced low-quality check, and a WebGL context-loss check. It is not shown
-at the normal student URL and cannot change the numerical mission.
+The opt-in `?qa=habitat` device-check mode can request the optional 3D view,
+expose measured FPS and current quality mode, and exercise low-quality and WebGL
+context-loss recovery to the board. It is not shown at the normal student URL
+and cannot change the numerical mission.
 
 The previous 3.29 MB glTF deer model was replaced by procedural geometry. Do not
 reintroduce a large animal asset without measuring transfer, decode, memory, and

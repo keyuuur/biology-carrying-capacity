@@ -5,13 +5,12 @@ export type HabitatActivity = "idle" | "walk" | "eat";
 export type HabitatAssetStatus = "loading" | "ready" | "fallback";
 export type HabitatQualityMode = "standard" | "low";
 
-export type HabitatDiagnostics = {
-  fps: number | null;
-  quality: HabitatQualityMode;
-  animation: "running" | "paused";
-};
-
-export type HabitatSceneState = {
+/**
+ * A derived visual snapshot. It is deliberately separate from the simulation
+ * state: habitat views may illustrate these values, but never calculate or
+ * store an outcome.
+ */
+export type HabitatVisualState = {
   population: number;
   foodLevel: ResourceLevel;
   waterLevel: ResourceLevel;
@@ -19,10 +18,25 @@ export type HabitatSceneState = {
   activity: HabitatActivity;
 };
 
+export type HabitatFallbackReason =
+  | "unavailable"
+  | "context-lost"
+  | "reduced-data"
+  | "performance";
+
+export type HabitatDiagnostics = {
+  fps: number | null;
+  quality: HabitatQualityMode;
+  animation: "running" | "paused";
+};
+
+export type HabitatSceneState = HabitatVisualState;
+
 export type HabitatSceneOptions = HabitatSceneState & {
   canvas: HTMLCanvasElement;
   onAssetStatus?: (status: HabitatAssetStatus) => void;
   onDiagnostics?: (diagnostics: HabitatDiagnostics) => void;
+  onFallback?: (reason: HabitatFallbackReason) => void;
 };
 
 export type HabitatSceneController = {
@@ -266,7 +280,7 @@ function disposeObject(root: THREE.Object3D) {
 export function createHabitatScene(
   options: HabitatSceneOptions,
 ): HabitatSceneController {
-  const { canvas, onAssetStatus, onDiagnostics } = options;
+  const { canvas, onAssetStatus, onDiagnostics, onFallback } = options;
   let state: HabitatSceneState = {
     population: sanitizePopulation(options.population),
     foodLevel: options.foodLevel,
@@ -285,6 +299,7 @@ export function createHabitatScene(
   let diagnosticWindowStart = 0;
   let diagnosticFrames = 0;
   let measuredFps: number | null = null;
+  let fallbackReason: HabitatFallbackReason | null = null;
   const deerMarkers: DeerMarker[] = [];
 
   const reportDiagnostics = () => {
@@ -398,6 +413,13 @@ export function createHabitatScene(
     reportDiagnostics();
   };
 
+  const reportFallback = (reason: HabitatFallbackReason) => {
+    if (fallbackReason || disposed) return;
+    fallbackReason = reason;
+    stopLoop();
+    onFallback?.(reason);
+  };
+
   const animate = (time: number) => {
     if (disposed || !active || reducedMotion) {
       animationFrame = 0;
@@ -423,7 +445,10 @@ export function createHabitatScene(
         delta > 1 / LOW_FPS_THRESHOLD
           ? lowFpsElapsed + delta
           : Math.max(0, lowFpsElapsed - delta);
-      if (lowFpsElapsed >= LOW_FPS_SAMPLE_SECONDS) applyLowQualityMode();
+      if (lowFpsElapsed >= LOW_FPS_SAMPLE_SECONDS) {
+        reportFallback("performance");
+        return;
+      }
     }
 
     deerMarkers.forEach((marker) => {

@@ -7,6 +7,8 @@ import type { StewardshipDecision } from "../simulation/types";
 import {
   createMiniCerDraft,
   getCausalDrivers,
+  getMiniCerScaffold,
+  getSupportedStewardshipEvidence,
   validateMiniCer,
 } from "./miniCer";
 
@@ -187,5 +189,42 @@ describe("mini-CER consistency", () => {
     expect(
       getCausalDrivers(overshootRound, "population-responded"),
     ).toContain("immigration");
+  });
+
+  it("offers only stewardship evidence that visibly supports the chosen claim and baseline", () => {
+    const outcomes = forageRound();
+    expect(
+      getSupportedStewardshipEvidence(outcomes, "capacity-changed", 2).map(
+        (round) => round.round,
+      ),
+    ).toEqual([3]);
+    expect(
+      getSupportedStewardshipEvidence(outcomes, "overshoot", 2),
+    ).toEqual([]);
+    expect(
+      getSupportedStewardshipEvidence(outcomes, "population-responded", 2).map(
+        (round) => round.round,
+      ),
+    ).toEqual([3]);
+  });
+
+  it("derives zero and positive process choices without adding them to saved CER data", () => {
+    const outcomes = forageRound();
+    const scaffold = getMiniCerScaffold(outcomes, {
+      ...createMiniCerDraft(),
+      claimId: "capacity-changed",
+      baselineRound: 2,
+      stewardshipRound: 3,
+    });
+    expect(scaffold.baseline?.round).toBe(2);
+    expect(scaffold.positiveProcesses).toEqual([
+      "births",
+      "deaths",
+      "emigration",
+    ]);
+    expect(scaffold.zeroProcesses).toEqual(["immigration"]);
+    expect(scaffold.capacityDirection).toBe("increased");
+    expect(scaffold.populationDirection).toBe("decrease");
+    expect(scaffold.drivers).toContain("food");
   });
 });

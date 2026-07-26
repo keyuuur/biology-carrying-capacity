@@ -38,7 +38,7 @@ npm run build
 
 For a teacher/device performance check, append `?qa=habitat` to the local URL.
 This opt-in panel reports approximate FPS and quality mode and can deliberately
-test the simple-habitat fallback. It is absent from the normal student URL and
+test the 2D habitat-board fallback. It is absent from the normal student URL and
 does not alter the simulation. Follow `docs/CLASSROOM_PILOT_PROTOCOL.md` rather
 than treating desktop results as real-iPad evidence.
 
@@ -56,8 +56,9 @@ than treating desktop results as real-iPad evidence.
 
 The numerical TypeScript model and graph are authoritative. The optional
 Three.js habitat uses at most ten procedural deer markers and never calculates
-an outcome. WebGL, reduced-motion, or performance constraints can switch to a
-fully supported simple habitat without changing results.
+an outcome. The local 2D habitat board is shown first; WebGL, reduced-data, or
+performance constraints keep students on that fully supported board without
+changing results.
 
 ## Seeded events and privacy
 
