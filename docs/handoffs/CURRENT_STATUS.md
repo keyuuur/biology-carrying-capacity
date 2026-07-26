@@ -5,7 +5,8 @@ Last updated: 2026-07-26
 ## Current posture
 
 - Branch: `codex/habitat-stewardship-overhaul`
-- Pre-sprint checkpoint: `c3b8819 feat: add habitat pilot diagnostics and cleanup`
+- Latest release content: `0368ff4 feat: clarify habitat mission workflow`;
+  this handoff is committed immediately after it on the same GitHub branch.
 - Implementation gate: the functional-clarity pass is implemented and locally
   verified; physical iPad pilot remains the next gate before visual polish
 - GitHub release: commit `0368ff4 feat: clarify habitat mission workflow` was
